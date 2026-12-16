@@ -398,7 +398,12 @@ export interface SorokitClientConfig {
    * state instead of crashing.
    */
   persistenceAdapter?: PersistenceAdapter;
-  /** Request deduplication config for concurrent reads */
+  /**
+   * Request deduplication for concurrent identical reads (#1075). Identical
+   * in-flight calls share one network request and its response; entries are
+   * dropped once the request settles. `enabled` sets the default and
+   * `modules` (`account`, `transaction`, `soroban`) overrides it per module.
+   */
   dedupe?: DedupConfig;
   /** Optional custom storage adapter for multi-account management */
   accountStorageAdapter?: AccountStorageAdapter;
