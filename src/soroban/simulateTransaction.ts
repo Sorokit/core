@@ -135,8 +135,10 @@ export function validateResourceUsageResponse(
   };
 
   const missingFields: string[] = [];
-  const hasCost = raw.cost !== undefined && raw.cost !== null && typeof raw.cost === "object";
-  const hasTransactionData = raw.transactionData !== undefined && raw.transactionData !== null;
+  const hasCost =
+    raw.cost !== undefined && raw.cost !== null && typeof raw.cost === "object";
+  const hasTransactionData =
+    raw.transactionData !== undefined && raw.transactionData !== null;
 
   if (!hasCost && !hasTransactionData) {
     missingFields.push("cost", "transactionData");
@@ -160,7 +162,8 @@ export function validateResourceUsageResponse(
         }
       }
     } else {
-      const instructionsVal = getProp(resources, "instructions") ?? raw.cost?.cpuInsns;
+      const instructionsVal =
+        getProp(resources, "instructions") ?? raw.cost?.cpuInsns;
       if (instructionsVal === undefined || instructionsVal === null) {
         missingFields.push("instructions");
       }
@@ -168,7 +171,8 @@ export function validateResourceUsageResponse(
       if (readBytesVal === undefined || readBytesVal === null) {
         missingFields.push("readBytes");
       }
-      const writeBytesVal = getProp(resources, "writeBytes") ?? raw.cost?.memBytes;
+      const writeBytesVal =
+        getProp(resources, "writeBytes") ?? raw.cost?.memBytes;
       if (writeBytesVal === undefined || writeBytesVal === null) {
         missingFields.push("writeBytes");
       }
@@ -206,26 +210,39 @@ export function extractResourceUsage(
 
   const resources = getResources(raw.transactionData);
   const footprint = getProp(resources, "footprint");
-  const readOnlyEntries = footprint ? getProp(footprint, "readOnly") : undefined;
-  const writeOnlyEntries = footprint ? getProp(footprint, "readWrite") : undefined;
+  const readOnlyEntries = footprint
+    ? getProp(footprint, "readOnly")
+    : undefined;
+  const writeOnlyEntries = footprint
+    ? getProp(footprint, "readWrite")
+    : undefined;
   const readLedgerEntries = parseEntryCount(readOnlyEntries);
   const writeLedgerEntries = parseEntryCount(writeOnlyEntries);
 
   const usage: SorobanSimulationResourceUsage = {};
-  const instructionsVal = getProp(resources, "instructions") ?? raw.cost?.cpuInsns;
+  const instructionsVal =
+    getProp(resources, "instructions") ?? raw.cost?.cpuInsns;
   const instructions = stringifyFee(instructionsVal);
 
   if (instructions !== undefined) usage.instructions = instructions;
   const readBytes = parseBytes(getProp(resources, "readBytes"));
   if (readBytes !== undefined) usage.readBytes = readBytes;
-  const writeBytes = parseBytes(getProp(resources, "writeBytes") ?? raw.cost?.memBytes);
+  const writeBytes = parseBytes(
+    getProp(resources, "writeBytes") ?? raw.cost?.memBytes,
+  );
   if (writeBytes !== undefined) usage.writeBytes = writeBytes;
-  if (readLedgerEntries !== undefined) usage.readLedgerEntries = readLedgerEntries;
-  if (writeLedgerEntries !== undefined) usage.writeLedgerEntries = writeLedgerEntries;
+  if (readLedgerEntries !== undefined)
+    usage.readLedgerEntries = readLedgerEntries;
+  if (writeLedgerEntries !== undefined)
+    usage.writeLedgerEntries = writeLedgerEntries;
   if (readLedgerEntries !== undefined || writeLedgerEntries !== undefined) {
     usage.footprint = {
-      ...(readLedgerEntries !== undefined ? { readOnly: readLedgerEntries } : {}),
-      ...(writeLedgerEntries !== undefined ? { readWrite: writeLedgerEntries } : {}),
+      ...(readLedgerEntries !== undefined
+        ? { readOnly: readLedgerEntries }
+        : {}),
+      ...(writeLedgerEntries !== undefined
+        ? { readWrite: writeLedgerEntries }
+        : {}),
     };
   }
 
@@ -238,7 +255,10 @@ export function extractResourceUsage(
 
     if (options?.logger?.warn) {
       options.logger.warn(warningMessage);
-    } else if (typeof console !== "undefined" && typeof console.warn === "function") {
+    } else if (
+      typeof console !== "undefined" &&
+      typeof console.warn === "function"
+    ) {
       console.warn(warningMessage);
     }
 
@@ -313,7 +333,11 @@ export async function simulateTransaction(
     const simResult = await rpc.simulateTransaction(tx);
 
     if (SorobanRpc.Api.isSimulationError(simResult)) {
-      const result: SimulateTransactionResult = { success: false, fee: "0", error: simResult.error };
+      const result: SimulateTransactionResult = {
+        success: false,
+        fee: "0",
+        error: simResult.error,
+      };
       if (cache && cacheKey) {
         const ttlMs = options?.ttlMs ?? 5 * 60 * 1000;
         cache.set(cacheKey, result, ttlMs);
@@ -323,18 +347,34 @@ export async function simulateTransaction(
 
     if (SorobanRpc.Api.isSimulationSuccess(simResult)) {
       const feeBreakdown = extractFeeBreakdown(simResult);
-      const resourceUsage = extractResourceUsage(simResult, {
-        ...(options?.strictResourceValidation !== undefined
-          ? { strict: options.strictResourceValidation }
-          : {}),
-        ...(options?.logger ? { logger: options.logger } : {}),
-      });
+      let resourceUsage: SorobanSimulationResourceUsage;
+
+      try {
+        resourceUsage = extractResourceUsage(simResult, {
+          ...(options?.strictResourceValidation !== undefined
+            ? { strict: options.strictResourceValidation }
+            : {}),
+          ...(options?.logger ? { logger: options.logger } : {}),
+        });
+      } catch (validationError) {
+        // Resource validation failed in strict mode
+        const validation = validateResourceUsageResponse(simResult);
+        const missingFieldsList = validation.missingFields.join(", ");
+        return err(
+          SorokitErrorCode.TX_SIMULATE_FAILED,
+          `RPC simulation response is missing required resource fields: ${missingFieldsList}. Check your RPC endpoint version and ensure it returns complete resource data.`,
+          validationError,
+        );
+      }
+
       const result: SimulateTransactionResult = {
         success: true,
         fee: feeBreakdown.minResourceFee,
         resourceUsage,
         feeBreakdown,
-        ...(resourceUsage.warning !== undefined ? { warning: resourceUsage.warning } : {}),
+        ...(resourceUsage.warning !== undefined
+          ? { warning: resourceUsage.warning }
+          : {}),
       };
       if (cache && cacheKey) {
         const ttlMs = options?.ttlMs ?? 5 * 60 * 1000;
