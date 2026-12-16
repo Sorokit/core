@@ -484,6 +484,23 @@ export {
 } from "./transaction";
 export { createTransactionBuilderSchema, validateTransactionBuilder, validateTransactionOperations } from "./transaction/builderValidation";
 export type { TransactionBuilderFieldRule, TransactionBuilderSchema, TransactionBuilderValidationIssue } from "./transaction/builderValidation";
+export {
+  TransactionSizeTracker,
+  createTransactionSizeTracker,
+  assessTransactionXdrSize,
+  MAX_OPERATIONS,
+  RECOMMENDED_MAX_OPERATIONS,
+  RECOMMENDED_MAX_BYTES,
+  MAX_XDR_BYTES,
+  XDR_WARNING_BYTES,
+} from "./transaction/transactionSizeTracker";
+export type {
+  TransactionSizeWarning,
+  TransactionSizeWarningCode,
+  TransactionSizeSnapshot,
+  TransactionSizeTrackerOptions,
+  XdrSizeAssessment,
+} from "./transaction/transactionSizeTracker";
 export type { SorokitMemo } from "./transaction";
 export type {
   TransactionValidationFinding,
