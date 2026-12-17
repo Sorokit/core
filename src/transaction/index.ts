@@ -250,14 +250,19 @@ export {
 export {
   TransactionSizeTracker,
   createTransactionSizeTracker,
+  assessTransactionXdrSize,
   MAX_OPERATIONS,
   RECOMMENDED_MAX_OPERATIONS,
   RECOMMENDED_MAX_BYTES,
+  MAX_XDR_BYTES,
+  XDR_WARNING_BYTES,
 } from "./transactionSizeTracker";
 export type {
   TransactionSizeWarning,
+  TransactionSizeWarningCode,
   TransactionSizeSnapshot,
   TransactionSizeTrackerOptions,
+  XdrSizeAssessment,
 } from "./transactionSizeTracker";
 export { validateTransactionOffline } from "./validateTransactionOffline";
 export type {
