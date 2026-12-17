@@ -70,6 +70,11 @@
       "types": "./dist/utility/index.d.ts",
       "import": "./dist/utility/index.mjs",
       "require": "./dist/utility/index.js"
+    },
+    "./technical-analysis": {
+      "types": "./dist/utilities/technicalAnalysis.d.ts",
+      "import": "./dist/utilities/technicalAnalysis.mjs",
+      "require": "./dist/utilities/technicalAnalysis.js"
     }
   },
   "files": [

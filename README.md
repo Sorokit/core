@@ -286,9 +286,12 @@ The SDK also exposes module bundles for applications that only need one part of 
 import { FreighterAdapter } from "sorokit-core/wallet";
 import { buildSetOptionsTransaction } from "sorokit-core/transaction";
 import { getOffers } from "sorokit-core/account";
+import { rsi, macdSignals } from "sorokit-core/technical-analysis";
 ```
 
 These subpaths emit independent ESM, CommonJS, and declaration files while the root import remains backward compatible.
+
+`sorokit-core/technical-analysis` holds the technical analysis indicators and signals (SMA, EMA, RSI, MACD, Stochastic, crossovers), computed by [TA-Lib](https://github.com/TA-Lib/ta-lib) ([`ta-lib` on npm](https://www.npmjs.com/package/ta-lib)). It needs Node.js 22.12 or later, as `ta-lib` does; the root import does not load it.
 
 ### `soroban`
 

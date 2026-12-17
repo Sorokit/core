@@ -12,7 +12,7 @@ import {
   stochastic,
   stochasticSignals,
 } from "../utilities/technicalAnalysis";
-import type { IndicatorSeries, TradingSignal } from "../utilities/technicalAnalysis";
+import type { IndicatorSeries, MacdOptions, TradingSignal } from "../utilities/technicalAnalysis";
 import type { SorokitResult } from "../shared/response";
 
 function data<T>(result: SorokitResult<T>): T {
@@ -152,6 +152,18 @@ describe("Technical Analysis Indicators (#1167)", () => {
     expectClose(smoothed, refSma(r, 5));
   });
 
+  it("leading nulls shift every output by exactly their count", () => {
+    const pad = <T,>(k: number, x: T[]) => [...new Array<null>(k).fill(null), ...x];
+    const s = data(stochastic({ high: pad(2, high.slice(2)), low: pad(5, low.slice(5)), close: pad(3, close.slice(3)) }));
+    const trimmed = data(stochastic({ high: high.slice(5), low: low.slice(5), close: close.slice(5) }));
+    expect(s.k).toEqual([...new Array<null>(5).fill(null), ...trimmed.k]);
+    expect(s.d).toEqual([...new Array<null>(5).fill(null), ...trimmed.d]);
+    const m = data(macd(pad(7, close)));
+    const plain = data(macd(close));
+    expect(m.signal).toEqual(pad(7, plain.signal));
+    expect(m.histogram).toEqual(pad(7, plain.histogram));
+  });
+
   it("returns all nulls when the series is shorter than the warm-up", () => {
     expect(data(sma([1, 2], 3))).toEqual([null, null]);
     expect(data(rsi([1, 2, 3], 14))).toEqual([null, null, null]);
@@ -223,8 +235,20 @@ describe("Technical Analysis Indicators (#1167)", () => {
     expect(failed.error?.code).toBe("VALIDATION");
   });
 
+  it("error messages name what was wrong", () => {
+    expect(crossovers([1, "2"] as unknown as number[], 0).error?.message).toBe(
+      "crossovers: a must hold only finite numbers or null, not a string at index 1",
+    );
+    expect(macd(close, { fastPeriod: Number.NaN }).error?.message).toBe("macd: invalid period");
+  });
+
+  it("null options are the defaults", () => {
+    expect(data(macd(close, null as unknown as MacdOptions))).toEqual(data(macd(close)));
+    expect(data(rsiSignals(close, null as unknown as undefined))).toEqual(data(rsiSignals(close)));
+  });
+
   it("returns a validation error instead of throwing on bad input", () => {
-    for (const result of [
+    const results = [
       sma([], 3),
       sma([1, Number.NaN, 3], 2),
       sma([1, null, 3], 2),
@@ -237,9 +261,22 @@ describe("Technical Analysis Indicators (#1167)", () => {
       rsiSignals(close, { oversold: 70, overbought: 30 }),
       stochasticSignals({ high, low, close }, { overbought: 101 }),
       macdSignals([1, Number.POSITIVE_INFINITY]),
-    ]) {
-      expect(result.status).toBe("error");
-      expect(result.error?.code).toBe("VALIDATION");
-    }
+      crossovers([1, Number.NaN, 1], 0),
+      crossovers([1, 3, 1], [2, Number.NaN, 2]),
+      crossovers([1, Number.POSITIVE_INFINITY, 2], 0),
+      crossovers([1, "3", 1] as unknown as number[], 2),
+      sma([null, null], 0),
+      macd([null, null], { fastPeriod: 0 }),
+      stochastic({ high: [null], low: [null], close: [null] }, { kPeriod: 0 }),
+      macd(close, { fastPeriod: 26, slowPeriod: 12 }),
+      maCrossoverSignals(close, { average: "wma" as "sma" }),
+      mergeSignals(undefined as unknown as ReturnType<typeof rsiSignals>),
+      mergeSignals({ status: "ok" } as unknown as ReturnType<typeof rsiSignals>),
+      mergeSignals(macd(close) as unknown as ReturnType<typeof rsiSignals>),
+    ];
+    results.forEach((result, i) => {
+      expect(result.status, `case ${i}`).toBe("error");
+      expect(result.error?.code, `case ${i}`).toBe("VALIDATION");
+    });
   });
 });

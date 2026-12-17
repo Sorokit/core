@@ -12,6 +12,10 @@
  * bars. A `null` after the first value is rejected, since no indicator is
  * defined across a gap.
  *
+ * Keep this module out of the package root: it is its own entry,
+ * `sorokit-core/technical-analysis`, because loading `ta-lib` would otherwise
+ * slow down every import of the SDK.
+ *
  * Adding an indicator: import it from `ta-lib` (every TA-Lib function is
  * there, e.g. `bbands`, `atr`, `adx`, `cdlengulfing`) and wrap it like `sma`
  * (one input series) or `stochastic` (high/low/close), so its outputs are
@@ -67,6 +71,15 @@ export interface CrossoverSignal {
 }
 
 class InputError extends Error {}
+
+function point(v: unknown, name: string, i: number): number | null {
+  if (v === null) return null;
+  if (typeof v !== "number" || !Number.isFinite(v)) {
+    const got = typeof v === "number" ? String(v) : `a ${typeof v}`;
+    throw new InputError(`${name} must hold only finite numbers or null, not ${got} at index ${i}`);
+  }
+  return v;
+}
 
 class Failed extends Error {
   constructor(readonly result: SorokitResult<never>) {
@@ -132,7 +145,10 @@ function single(
 ): SorokitResult<IndicatorSeries> {
   return run(name, () => {
     const input = defined(series, "prices");
-    if (input.values.length === 0) return series.map(() => null);
+    if (input.values.length === 0) {
+      compute([0]);
+      return series.map(() => null);
+    }
     const { begIdx, values } = compute(input.values);
     return aligned(series.length, input.start + begIdx, values);
   });
@@ -153,20 +169,33 @@ export function rsi(prices: SeriesInput, period = 14): SorokitResult<IndicatorSe
   return single("rsi", prices, (v) => talibRsi(v, { timePeriod: period }));
 }
 
-/** MACD line (fast EMA minus slow EMA), its signal line and their difference (defaults 12, 26, 9). */
+/**
+ * MACD line (fast EMA minus slow EMA), its signal line and their difference
+ * (defaults 12, 26, 9; fastPeriod must be less than slowPeriod). As in TA-Lib,
+ * both EMAs start at the bar where the slow one is first defined, so the line
+ * differs from `ema(fast) - ema(slow)` until the seeds have decayed, and every
+ * output starts where the signal line does.
+ */
 export function macd(prices: SeriesInput, options: MacdOptions = {}): SorokitResult<MacdSeries> {
   return run("macd", () => {
+    const o = options ?? {};
+    const params = {
+      fastPeriod: o.fastPeriod ?? 12,
+      slowPeriod: o.slowPeriod ?? 26,
+      signalPeriod: o.signalPeriod ?? 9,
+    };
+    const { fastPeriod, slowPeriod } = params;
+    if (Number.isFinite(fastPeriod) && Number.isFinite(slowPeriod) && !(fastPeriod < slowPeriod)) {
+      throw new InputError("fastPeriod must be less than slowPeriod");
+    }
     const input = defined(prices, "prices");
     const n = prices.length;
     if (input.values.length === 0) {
+      talibMacd([0], params);
       const empty = (): IndicatorSeries => prices.map(() => null);
       return { macd: empty(), signal: empty(), histogram: empty() };
     }
-    const r = talibMacd(input.values, {
-      fastPeriod: options.fastPeriod ?? 12,
-      slowPeriod: options.slowPeriod ?? 26,
-      signalPeriod: options.signalPeriod ?? 9,
-    });
+    const r = talibMacd(input.values, params);
     const at = input.start + r.begIdx;
     return { macd: aligned(n, at, r.outMacd), signal: aligned(n, at, r.outMacdSignal), histogram: aligned(n, at, r.outMacdHist) };
   });
@@ -175,6 +204,8 @@ export function macd(prices: SeriesInput, options: MacdOptions = {}): SorokitRes
 /** Slow stochastic %K and %D, from 0 to 100 (defaults 5, 3, 3). */
 export function stochastic(input: StochasticInput, options: StochasticOptions = {}): SorokitResult<StochasticSeries> {
   return run("stochastic", () => {
+    const o = options ?? {};
+    const params = { fastKPeriod: o.kPeriod ?? 5, slowKPeriod: o.kSmoothing ?? 3, slowDPeriod: o.dPeriod ?? 3 };
     const n = input?.close?.length ?? 0;
     if (input?.high?.length !== n || input?.low?.length !== n) {
       throw new InputError("high, low and close must have the same length");
@@ -183,14 +214,17 @@ export function stochastic(input: StochasticInput, options: StochasticOptions = 
     const low = defined(input.low, "low");
     const close = defined(input.close, "close");
     const start = Math.max(high.start, low.start, close.start);
-    if (start === n) return { k: input.close.map(() => null), d: input.close.map(() => null) };
+    if (start === n) {
+      talibStoch({ high: [0], low: [0], close: [0] }, params);
+      return { k: input.close.map(() => null), d: input.close.map(() => null) };
+    }
     const r = talibStoch(
       {
         high: high.values.slice(start - high.start),
         low: low.values.slice(start - low.start),
         close: close.values.slice(start - close.start),
       },
-      { fastKPeriod: options.kPeriod ?? 5, slowKPeriod: options.kSmoothing ?? 3, slowDPeriod: options.dPeriod ?? 3 },
+      params,
     );
     return { k: aligned(n, start + r.begIdx, r.outSlowK), d: aligned(n, start + r.begIdx, r.outSlowD) };
   });
@@ -211,9 +245,9 @@ export function crossovers(a: SeriesInput, b: SeriesInput | number): SorokitResu
     const signals: CrossoverSignal[] = [];
     let side = 0;
     for (let i = 0; i < a.length; i++) {
-      const x = a[i];
-      const y = typeof b === "number" ? b : b[i];
-      if (x === null || x === undefined || y === null || y === undefined) continue;
+      const x = point(a[i], "a", i);
+      const y = typeof b === "number" ? b : point(b[i], "b", i);
+      if (x === null || y === null) continue;
       const now = Math.sign(x - y);
       if (now === 0) continue;
       if (side !== 0 && now !== side) signals.push({ index: i, direction: now > 0 ? "above" : "below" });
@@ -246,6 +280,13 @@ export interface LevelOptions {
   overbought?: number;
 }
 
+export interface RsiSignalOptions extends LevelOptions {
+  /** Default 14. */
+  period?: number;
+}
+
+export interface StochasticSignalOptions extends StochasticOptions, LevelOptions {}
+
 function levels(options: LevelOptions, oversold: number, overbought: number): { low: number; high: number } {
   const low = options.oversold ?? oversold;
   const high = options.overbought ?? overbought;
@@ -265,10 +306,14 @@ function signal(source: SignalSource, bullish: boolean) {
  */
 export function maCrossoverSignals(prices: SeriesInput, options: MaCrossoverOptions = {}): SorokitResult<TradingSignal[]> {
   return run("maCrossoverSignals", () => {
-    const fastPeriod = options.fastPeriod ?? 50;
-    const slowPeriod = options.slowPeriod ?? 200;
+    const o = options ?? {};
+    const fastPeriod = o.fastPeriod ?? 50;
+    const slowPeriod = o.slowPeriod ?? 200;
     if (!(fastPeriod < slowPeriod)) throw new InputError("fastPeriod must be less than slowPeriod");
-    const average = options.average === "ema" ? ema : sma;
+    if (o.average !== undefined && o.average !== "sma" && o.average !== "ema") {
+      throw new InputError('average must be "sma" or "ema"');
+    }
+    const average = o.average === "ema" ? ema : sma;
     const fast = value(average(prices, fastPeriod));
     const slow = value(average(prices, slowPeriod));
     return value(crossovers(fast, slow)).map((c) => signal("ma_crossover", c.direction === "above")(c));
@@ -278,7 +323,7 @@ export function maCrossoverSignals(prices: SeriesInput, options: MaCrossoverOpti
 /** MACD: bullish when the MACD line crosses above its signal line, bearish when it crosses below. */
 export function macdSignals(prices: SeriesInput, options: MacdOptions = {}): SorokitResult<TradingSignal[]> {
   return run("macdSignals", () => {
-    const m = value(macd(prices, options));
+    const m = value(macd(prices, options ?? {}));
     return value(crossovers(m.macd, m.signal)).map((c) => signal("macd", c.direction === "above")(c));
   });
 }
@@ -287,10 +332,11 @@ export function macdSignals(prices: SeriesInput, options: MacdOptions = {}): Sor
  * RSI: bullish when it climbs back above `oversold` (default 30), bearish
  * when it falls back below `overbought` (default 70).
  */
-export function rsiSignals(prices: SeriesInput, options: LevelOptions & { period?: number } = {}): SorokitResult<TradingSignal[]> {
+export function rsiSignals(prices: SeriesInput, options: RsiSignalOptions = {}): SorokitResult<TradingSignal[]> {
   return run("rsiSignals", () => {
-    const { low, high } = levels(options, 30, 70);
-    const r = value(rsi(prices, options.period ?? 14));
+    const o = options ?? {};
+    const { low, high } = levels(o, 30, 70);
+    const r = value(rsi(prices, o.period ?? 14));
     const bullish = value(crossovers(r, low)).filter((c) => c.direction === "above").map(signal("rsi", true));
     const bearish = value(crossovers(r, high)).filter((c) => c.direction === "below").map(signal("rsi", false));
     return byIndex([...bullish, ...bearish]);
@@ -304,11 +350,12 @@ export function rsiSignals(prices: SeriesInput, options: LevelOptions & { period
  */
 export function stochasticSignals(
   input: StochasticInput,
-  options: StochasticOptions & LevelOptions = {},
+  options: StochasticSignalOptions = {},
 ): SorokitResult<TradingSignal[]> {
   return run("stochasticSignals", () => {
-    const { low, high } = levels(options, 20, 80);
-    const s = value(stochastic(input, options));
+    const o = options ?? {};
+    const { low, high } = levels(o, 20, 80);
+    const s = value(stochastic(input, o));
     return value(crossovers(s.k, s.d))
       .filter((c) => (c.direction === "above" ? s.d[c.index]! <= low : s.d[c.index]! >= high))
       .map((c) => signal("stochastic", c.direction === "above")(c));
@@ -321,7 +368,17 @@ export function stochasticSignals(
  * if any, is returned instead.
  */
 export function mergeSignals(...results: Array<SorokitResult<TradingSignal[]>>): SorokitResult<TradingSignal[]> {
-  return run("mergeSignals", () => byIndex(results.flatMap((r) => value(r))));
+  return run("mergeSignals", () => {
+    const isSignalResult = (r: unknown): boolean =>
+      typeof r === "object" &&
+      r !== null &&
+      ((r as { status?: unknown }).status === "error" ||
+        ((r as { status?: unknown }).status === "ok" && Array.isArray((r as { data?: unknown }).data)));
+    if (!results.every(isSignalResult)) {
+      throw new InputError("every argument must be a signal result");
+    }
+    return byIndex(results.flatMap((r) => value(r)));
+  });
 }
 
 function byIndex(signals: TradingSignal[]): TradingSignal[] {

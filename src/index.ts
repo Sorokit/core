@@ -2338,32 +2338,3 @@ export type {
   OperationDiff as TransactionDiffItem,
   TransactionSummary,
 } from "./utilities/transactionComparator";
-
-// ─── Technical Analysis Indicators (#1167) ───────────────────────────────────
-export {
-  crossovers,
-  ema,
-  maCrossoverSignals,
-  macd,
-  macdSignals,
-  mergeSignals,
-  rsi,
-  rsiSignals,
-  sma,
-  stochastic,
-  stochasticSignals,
-} from "./utilities/technicalAnalysis";
-export type {
-  CrossoverSignal,
-  IndicatorSeries,
-  LevelOptions,
-  MaCrossoverOptions,
-  MacdOptions,
-  MacdSeries,
-  SeriesInput,
-  SignalSource,
-  StochasticInput,
-  StochasticOptions,
-  StochasticSeries,
-  TradingSignal,
-} from "./utilities/technicalAnalysis";

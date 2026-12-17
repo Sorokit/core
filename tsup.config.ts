@@ -17,6 +17,7 @@ export default defineConfig({
     "src/shared/keyManagement.ts",
     "src/compliance/index.ts",
     "src/utility/index.ts",
+    "src/utilities/technicalAnalysis.ts",
   ],
   format: ["cjs", "esm"],
   // tsc emits declaration files separately; tsup's multi-entry declaration
