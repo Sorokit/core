@@ -70,6 +70,11 @@
       "types": "./dist/utility/index.d.ts",
       "import": "./dist/utility/index.mjs",
       "require": "./dist/utility/index.js"
+    },
+    "./technical-analysis": {
+      "types": "./dist/utilities/technicalAnalysis.d.ts",
+      "import": "./dist/utilities/technicalAnalysis.mjs",
+      "require": "./dist/utilities/technicalAnalysis.js"
     }
   },
   "files": [
@@ -139,6 +144,7 @@
   "packageManager": "yarn@4.9.4+sha512.7b1cb0b62abba6a537b3a2ce00811a843bea02bcf53138581a6ae5b1bf563f734872bd47de49ce32a9ca9dcaff995aa789577ffb16811da7c603dcf69e73750b",
   "dependencies": {
     "@scure/bip39": "^1.6.0",
-    "smol-toml": "^1.9.0"
+    "smol-toml": "^1.9.0",
+    "ta-lib": "0.8.4"
   }
 }
