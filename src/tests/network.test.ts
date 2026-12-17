@@ -533,3 +533,40 @@ describe("NetworkSwitcher", () => {
     expect(ns.current.isCustom).toBe(true);
   });
 });
+
+describe("checkNetworkHealth independent per-endpoint timeouts", () => {
+  const hanging = (_url: unknown, init?: { signal?: AbortSignal }) =>
+    new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+    });
+
+  it("a hung RPC times out on its own timeout while Horizon is reported healthy", async () => {
+    const fetchFn = vi.fn((url: string, init?: { signal?: AbortSignal }) =>
+      url.includes("horizon") ? Promise.resolve({ ok: true, status: 200 }) : hanging(url, init),
+    ) as unknown as typeof fetch;
+    const result = await checkNetworkHealth("https://horizon.test", "https://rpc.test", {
+      fetchFn,
+      horizonTimeoutMs: 5000,
+      rpcTimeoutMs: 20,
+    });
+    if (result.status !== "ok") throw new Error("expected ok");
+    expect(result.data.horizon.status).toBe("healthy");
+    expect(result.data.rpc.status).toBe("down");
+    expect(result.data.status).toBe("degraded");
+    expect(result.data.recommendations.join(" ")).toContain("RPC");
+  });
+
+  it("a hung Horizon does not affect a healthy RPC", async () => {
+    const fetchFn = vi.fn((url: string, init?: { signal?: AbortSignal }) =>
+      url.includes("horizon") ? hanging(url, init) : Promise.resolve({ ok: true, status: 200 }),
+    ) as unknown as typeof fetch;
+    const result = await checkNetworkHealth("https://horizon.test", "https://rpc.test", {
+      fetchFn,
+      horizonTimeoutMs: 20,
+      rpcTimeoutMs: 5000,
+    });
+    if (result.status !== "ok") throw new Error("expected ok");
+    expect(result.data.horizon.status).toBe("down");
+    expect(result.data.rpc.status).toBe("healthy");
+  });
+});
