@@ -814,3 +814,66 @@ export type { WaitForTransactionOptions } from "./polling";
 
 // ─── Transaction sponsorship builder (#974) ───────────────────────────────────
 export { sponsorTransaction, sponsorOperation } from "./sponsorshipBuilder";
+
+// ─── Liquidity pool operations (#1104) ────────────────────────────────────────
+export {
+  buildLiquidityPoolDepositTransaction,
+  buildLiquidityPoolWithdrawTransaction,
+  calculateLiquidityPoolShares,
+  calculateSlippageBounds,
+  getLiquidityPoolState,
+  LiquidityPoolTracker,
+  createLiquidityPoolTracker,
+} from "./liquidityPool";
+export type {
+  LiquidityPoolDepositParams,
+  LiquidityPoolWithdrawParams,
+  LiquidityPoolState,
+  LiquidityPoolShareCalculation,
+  SlippageBounds,
+  LiquidityPoolTrackerOptions,
+} from "./liquidityPool";
+
+// ─── Sponsorship builder with revocation (#1105) ──────────────────────────────
+export {
+  buildSponsorshipTransaction,
+  buildRevokeSponsorshipTransaction,
+  validateSponsorshipRelationship,
+  SponsorshipTracker,
+  createSponsorshipTracker,
+} from "./sponsorship";
+export type {
+  SponsorshipParams,
+  RevokeSponsorshipParams,
+  SponsorshipRelationship,
+  SponsorshipValidationResult,
+  SponsorshipTrackerOptions,
+} from "./sponsorship";
+
+// ─── Escrow transaction pattern (#1106) ───────────────────────────────────────
+export {
+  buildEscrowTransaction as buildTimelockEscrowTransaction,
+  calculateEscrowExpiry,
+  isEscrowExpired as isTimelockEscrowExpired,
+  buildEscrowReleaseTransaction,
+  EscrowTracker,
+  createEscrowTracker,
+} from "../utilities/escrow";
+export type {
+  EscrowParams as TimelockEscrowParams,
+  EscrowStatus,
+  EscrowExpiry,
+  EscrowReleaseParams,
+  EscrowTrackerOptions,
+} from "../utilities/escrow";
+
+// ─── Signer policy ────────────────────────────────────────────────────────────
+export {
+  SignerPolicyEngine,
+  createSignerPolicyEngine,
+} from "./signerPolicy";
+export type {
+  SignerPolicyConfig,
+  SignerPolicyRule,
+  SignerPolicyDecision,
+} from "./signerPolicy";

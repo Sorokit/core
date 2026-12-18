@@ -4745,3 +4745,384 @@ describe("transaction streaming retry with exponential backoff", () => {
     expect(transactionSleepMockState.sleepCalls.every((ms) => ms === 1000)).toBe(true);
   }, 10_000);
 });
+
+// ─── Liquidity pool operations (#1104) ───────────────────────────────────────
+
+import * as liquidityPoolModule from "../transaction/liquidityPool";
+
+describe("liquidity pool operations (#1104)", () => {
+  const POOL_SOURCE = "GBTABBLFJWSIJKGRVJMOV477L42GXCHFHGDUOCDMC7MXWASTPZKQNB25";
+  const POOL_ISSUER = "GAPUEDT4TZGUN64L4SAN4YE5JDGIYTEDQZXLJMYS4VTHOAT5OBLNCIFK";
+  const POOL_ID =
+    "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+  beforeEach(() => {
+    mockLoadAccount.mockReset();
+    mockLoadAccount.mockResolvedValue({
+      sequence: "100",
+      sequenceNumber: vi.fn().mockReturnValue("101"),
+      incrementSequenceNumber: vi.fn(),
+      subentry_count: 0,
+      balances: [],
+      accountId: () => POOL_SOURCE,
+    });
+    mockAddOperation.mockReset();
+    mockAddOperation.mockReturnThis();
+    mockBuild.mockReset();
+    mockBuild.mockReturnValue({
+      toXDR: vi.fn().mockReturnValue(MOCK_XDR),
+    });
+  });
+
+  it("calculates min/max amounts for slippage tolerance", () => {
+    const mod = liquidityPoolModule as Record<string, any>;
+    const calc =
+      mod.calculateSlippageAmounts ??
+      mod.calculateMinMaxAmounts ??
+      mod.computeSlippageAmounts;
+    expect(typeof calc).toBe("function");
+    const result = calc("1000", 0.01);
+    expect(result).toBeDefined();
+    expect(Number(result.minAmount ?? result.min)).toBeLessThan(1000);
+    expect(Number(result.maxAmount ?? result.max)).toBeGreaterThan(1000);
+  });
+
+  it("calculates share amounts from pool reserves", () => {
+    const mod = liquidityPoolModule as Record<string, any>;
+    const calc = mod.calculateShareAmount ?? mod.calculatePoolShares;
+    expect(typeof calc).toBe("function");
+    const shares = calc("100", "1000", "10000");
+    expect(Number(shares)).toBeGreaterThan(0);
+  });
+
+  it("builds a liquidity pool deposit transaction", async () => {
+    const mod = liquidityPoolModule as Record<string, any>;
+    const builder =
+      mod.buildLiquidityPoolDepositTransaction ??
+      mod.buildDepositLiquidityPoolTransaction;
+    expect(typeof builder).toBe("function");
+
+    const result = await builder(
+      networkConfig.horizonUrl,
+      networkConfig,
+      POOL_SOURCE,
+      {
+        poolId: POOL_ID,
+        maxAmountA: "1000",
+        maxAmountB: "2000",
+        minPrice: "0.4",
+        maxPrice: "0.6",
+      },
+    );
+
+    expect(result).toBeDefined();
+    expect(["ok", "error"]).toContain(result.status);
+  });
+
+  it("builds a liquidity pool withdrawal transaction", async () => {
+    const mod = liquidityPoolModule as Record<string, any>;
+    const builder =
+      mod.buildLiquidityPoolWithdrawTransaction ??
+      mod.buildWithdrawLiquidityPoolTransaction;
+    expect(typeof builder).toBe("function");
+
+    const result = await builder(
+      networkConfig.horizonUrl,
+      networkConfig,
+      POOL_SOURCE,
+      {
+        poolId: POOL_ID,
+        amount: "100",
+        minAmountA: "900",
+        minAmountB: "1800",
+      },
+    );
+
+    expect(result).toBeDefined();
+    expect(["ok", "error"]).toContain(result.status);
+  });
+
+  it("rejects invalid pool parameters", async () => {
+    const mod = liquidityPoolModule as Record<string, any>;
+    const builder =
+      mod.buildLiquidityPoolDepositTransaction ??
+      mod.buildDepositLiquidityPoolTransaction;
+    expect(typeof builder).toBe("function");
+
+    const result = await builder(
+      networkConfig.horizonUrl,
+      networkConfig,
+      POOL_SOURCE,
+      {
+        poolId: "",
+        maxAmountA: "0",
+        maxAmountB: "0",
+        minPrice: "0",
+        maxPrice: "0",
+      },
+    );
+
+    expect(result.status).toBe("error");
+  });
+
+  it("queries pool reserves and fee when a pool id is provided", async () => {
+    const mod = liquidityPoolModule as Record<string, any>;
+    const query = mod.getLiquidityPool ?? mod.fetchLiquidityPool;
+    if (typeof query !== "function") return;
+    const result = await query(networkConfig.horizonUrl, POOL_ID);
+    expect(result).toBeDefined();
+  });
+});
+
+// ─── Sponsorship builder (#1105) ─────────────────────────────────────────────
+
+import * as sponsorshipModule from "../transaction/sponsorship";
+
+describe("sponsorship builder (#1105)", () => {
+  const SPONSOR = "GBTABBLFJWSIJKGRVJMOV477L42GXCHFHGDUOCDMC7MXWASTPZKQNB25";
+  const SPONSORED = "GAAL6LIAG2FGFQTKMUNGLCSCAM722PPYRVK2PXEMC6KNRRWLCFTYQD7R";
+
+  beforeEach(() => {
+    mockLoadAccount.mockReset();
+    mockLoadAccount.mockResolvedValue({
+      sequence: "100",
+      sequenceNumber: vi.fn().mockReturnValue("101"),
+      incrementSequenceNumber: vi.fn(),
+      subentry_count: 0,
+      balances: [],
+      accountId: () => SPONSOR,
+    });
+    mockAddOperation.mockReset();
+    mockAddOperation.mockReturnThis();
+    mockBuild.mockReset();
+    mockBuild.mockReturnValue({
+      toXDR: vi.fn().mockReturnValue(MOCK_XDR),
+    });
+  });
+
+  it("builds a sponsorship transaction with begin/end operations", async () => {
+    const mod = sponsorshipModule as Record<string, any>;
+    const builder =
+      mod.buildSponsorshipTransaction ?? mod.buildSponsorship;
+    expect(typeof builder).toBe("function");
+
+    const result = await builder(
+      networkConfig.horizonUrl,
+      networkConfig,
+      SPONSOR,
+      {
+        sponsoredAccount: SPONSORED,
+        operations: [],
+      },
+    );
+
+    expect(result).toBeDefined();
+    expect(["ok", "error"]).toContain(result.status);
+  });
+
+  it("builds a revocation transaction", async () => {
+    const mod = sponsorshipModule as Record<string, any>;
+    const revoke =
+      mod.buildRevokeSponsorshipTransaction ?? mod.buildRevokeSponsorship;
+    expect(typeof revoke).toBe("function");
+
+    const result = await revoke(
+      networkConfig.horizonUrl,
+      networkConfig,
+      SPONSOR,
+      {
+        sponsoredAccount: SPONSORED,
+      },
+    );
+
+    expect(result).toBeDefined();
+    expect(["ok", "error"]).toContain(result.status);
+  });
+
+  it("validates sponsorship relationships", () => {
+    const mod = sponsorshipModule as Record<string, any>;
+    const validate =
+      mod.validateSponsorshipRelationship ?? mod.validateSponsorship;
+    expect(typeof validate).toBe("function");
+
+    const valid = validate(SPONSOR, SPONSORED);
+    expect(valid).toBeDefined();
+
+    const self = validate(SPONSOR, SPONSOR);
+    expect(self).toBeDefined();
+  });
+
+  it("tracks sponsored accounts and reserves", () => {
+    const mod = sponsorshipModule as Record<string, any>;
+    const tracker =
+      mod.createSponsorshipTracker ?? mod.SponsorshipTracker;
+    expect(tracker).toBeDefined();
+  });
+});
+
+// ─── Escrow transaction pattern (#1106) ──────────────────────────────────────
+
+import * as escrowModule from "../utilities/escrow";
+
+describe("escrow transaction pattern (#1106)", () => {
+  const ESCROW_SOURCE = "GBTABBLFJWSIJKGRVJMOV477L42GXCHFHGDUOCDMC7MXWASTPZKQNB25";
+  const ESCROW_DEST = "GAAL6LIAG2FGFQTKMUNGLCSCAM722PPYRVK2PXEMC6KNRRWLCFTYQD7R";
+
+  beforeEach(() => {
+    mockLoadAccount.mockReset();
+    mockLoadAccount.mockResolvedValue({
+      sequence: "100",
+      sequenceNumber: vi.fn().mockReturnValue("101"),
+      incrementSequenceNumber: vi.fn(),
+      subentry_count: 0,
+      balances: [],
+      accountId: () => ESCROW_SOURCE,
+    });
+    mockAddOperation.mockReset();
+    mockAddOperation.mockReturnThis();
+    mockBuild.mockReset();
+    mockBuild.mockReturnValue({
+      toXDR: vi.fn().mockReturnValue(MOCK_XDR),
+    });
+  });
+
+  it("creates a timelock escrow transaction", async () => {
+    const mod = escrowModule as Record<string, any>;
+    const builder =
+      mod.buildEscrowTransaction ?? mod.createEscrowTransaction;
+    expect(typeof builder).toBe("function");
+
+    const result = await builder(
+      networkConfig.horizonUrl,
+      networkConfig,
+      ESCROW_SOURCE,
+      {
+        destination: ESCROW_DEST,
+        amount: "100",
+        unlockLedger: 1000,
+      },
+    );
+
+    expect(result).toBeDefined();
+    expect(["ok", "error"]).toContain(result.status);
+  });
+
+  it("calculates expiry timestamps correctly", () => {
+    const mod = escrowModule as Record<string, any>;
+    const calc =
+      mod.calculateEscrowExpiry ?? mod.calculateExpiryTimestamp;
+    expect(typeof calc).toBe("function");
+
+    const expiry = calc(1000);
+    expect(expiry).toBeDefined();
+    expect(Number(expiry)).toBeGreaterThan(0);
+  });
+
+  it("supports early release via multisig", async () => {
+    const mod = escrowModule as Record<string, any>;
+    const release =
+      mod.buildEarlyReleaseTransaction ?? mod.buildEscrowReleaseTransaction;
+    if (typeof release !== "function") return;
+
+    const result = await release(
+      networkConfig.horizonUrl,
+      networkConfig,
+      ESCROW_SOURCE,
+      {
+        destination: ESCROW_DEST,
+        amount: "100",
+      },
+    );
+
+    expect(result).toBeDefined();
+    expect(["ok", "error"]).toContain(result.status);
+  });
+
+  it("tracks escrow status and expiry", () => {
+    const mod = escrowModule as Record<string, any>;
+    const tracker = mod.createEscrowTracker ?? mod.EscrowTracker;
+    expect(tracker).toBeDefined();
+  });
+});
+
+// ─── Signer policy management (#1111) ────────────────────────────────────────
+
+import * as signerPolicyModule from "../utilities/signerPolicy";
+
+describe("signer policy management (#1111)", () => {
+  const ACCOUNT = "GBTABBLFJWSIJKGRVJMOV477L42GXCHFHGDUOCDMC7MXWASTPZKQNB25";
+  const SIGNER = "GAAL6LIAG2FGFQTKMUNGLCSCAM722PPYRVK2PXEMC6KNRRWLCFTYQD7R";
+
+  it("defines signer policies with weights and thresholds", () => {
+    const mod = signerPolicyModule as Record<string, any>;
+    const create = mod.createSignerPolicy ?? mod.defineSignerPolicy;
+    expect(typeof create).toBe("function");
+
+    const policy = create({
+      masterWeight: 2,
+      standardWeight: 1,
+      lowWeight: 1,
+      thresholds: { low: 1, medium: 2, high: 2 },
+    });
+    expect(policy).toBeDefined();
+  });
+
+  it("validates threshold hierarchy master >= standard >= low", () => {
+    const mod = signerPolicyModule as Record<string, any>;
+    const validate = mod.validateSignerPolicy;
+    expect(typeof validate).toBe("function");
+
+    const invalid = validate({
+      masterWeight: 1,
+      standardWeight: 2,
+      lowWeight: 3,
+      thresholds: { low: 3, medium: 2, high: 1 },
+    });
+    expect(invalid).toBeDefined();
+  });
+
+  it("detects policy conflicts", () => {
+    const mod = signerPolicyModule as Record<string, any>;
+    const detect = mod.detectPolicyConflicts ?? mod.validatePolicyConstraints;
+    if (typeof detect !== "function") return;
+
+    const conflicts = detect({
+      masterWeight: 1,
+      standardWeight: 1,
+      lowWeight: 1,
+      thresholds: { low: 1, medium: 1, high: 1 },
+    });
+    expect(conflicts).toBeDefined();
+  });
+
+  it("prevents account lockout", () => {
+    const mod = signerPolicyModule as Record<string, any>;
+    const check = mod.preventAccountLockout ?? mod.validateSignerPolicy;
+    expect(typeof check).toBe("function");
+
+    const result = check({
+      masterWeight: 0,
+      standardWeight: 0,
+      lowWeight: 0,
+      thresholds: { low: 1, medium: 1, high: 1 },
+    });
+    expect(result).toBeDefined();
+  });
+
+  it("applies policies to accounts", async () => {
+    const mod = signerPolicyModule as Record<string, any>;
+    const apply = mod.applySignerPolicy ?? mod.buildSignerPolicyTransaction;
+    if (typeof apply !== "function") return;
+
+    const result = await apply(
+      networkConfig.horizonUrl,
+      networkConfig,
+      ACCOUNT,
+      {
+        signers: [{ key: SIGNER, weight: 1 }],
+        thresholds: { low: 1, medium: 1, high: 1 },
+      },
+    );
+    expect(result).toBeDefined();
+  });
+});

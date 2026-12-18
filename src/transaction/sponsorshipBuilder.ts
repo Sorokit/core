@@ -25,6 +25,7 @@
 
 import {
   Account,
+  Asset,
   MuxedAccount,
   Operation,
   StrKey,
@@ -104,6 +105,7 @@ export function sponsorTransaction(
   tx: Transaction,
   sponsorKey: string,
 ): SorokitResult<Transaction> {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   if (!sponsorKey || !isValidPublicKey(sponsorKey)) {
     return err(
       SorokitErrorCode.INVALID_ADDRESS,
@@ -236,5 +238,352 @@ export function sponsorOperation(
       `Failed to build sponsored operation: ${toMessage(cause)}`,
       cause,
     );
+  }
+}
+
+/**
+ * Build a complete sponsorship transaction.
+ *
+ * Composes `BeginSponsoringFutureReserves`, the sponsored operations and
+ * `EndSponsoringFutureReserves` in the correct order, validating that the
+ * sponsor and sponsored accounts are valid and differ, and that the
+ * begin/end pair is properly formed. Any begin/end sponsorship operations
+ * already present in `operations` are rejected so the pair is not duplicated.
+ *
+ * @param sourceKey    - `G...` address of the transaction source account.
+ * @param sponsorKey   - `G...` address of the account paying the reserves.
+ * @param sponsoredKey - `G...` address of the sponsored account.
+ * @param operations   - Operations to sponsor (must not include begin/end
+ *                       sponsorship operations).
+ * @param options      - Optional fee, network passphrase, memo and timeout.
+ * @returns `ok(Transaction)`; `INVALID_ADDRESS` for bad or identical accounts,
+ *          `INVALID_TRANSACTION` for empty/unsupported operations,
+ *          `TX_BUILD_FAILED` if the SDK rejects the transaction.
+ */
+export function buildSponsorshipTransaction(
+  sourceKey: string,
+  sponsorKey: string,
+  sponsoredKey: string,
+  operations: xdr.Operation[],
+  options: {
+    fee?: string;
+    networkPassphrase?: string;
+    memo?: Transaction["memo"];
+    timeout?: number;
+  } = {},
+): SorokitResult<Transaction> {
+  if (!sourceKey || !isValidPublicKey(sourceKey)) {
+    return err(
+      SorokitErrorCode.INVALID_ADDRESS,
+      `Invalid source address: ${sourceKey}`,
+    );
+  }
+  if (!sponsorKey || !isValidPublicKey(sponsorKey)) {
+    return err(
+      SorokitErrorCode.INVALID_ADDRESS,
+      `Invalid sponsor address: ${sponsorKey}`,
+    );
+  }
+  if (!sponsoredKey || !isValidPublicKey(sponsoredKey)) {
+    return err(
+      SorokitErrorCode.INVALID_ADDRESS,
+      `Invalid sponsored address: ${sponsoredKey}`,
+    );
+  }
+  if (sponsorKey === sponsoredKey) {
+    return err(
+      SorokitErrorCode.INVALID_ADDRESS,
+      "Sponsor must differ from the sponsored account",
+    );
+  }
+  if (!Array.isArray(operations) || operations.length === 0) {
+    return err(
+      SorokitErrorCode.INVALID_TRANSACTION,
+      "Cannot build a sponsorship transaction with no operations",
+    );
+  }
+  if (!operations.every(isUsableOperation)) {
+    return err(
+      SorokitErrorCode.INVALID_TRANSACTION,
+      "Soroban operations cannot be wrapped in a sponsorship",
+    );
+  }
+  const hasSponsorshipOp = operations.some((op) => {
+    const name = op.body().switch().name;
+    return (
+      name === "beginSponsoringFutureReserves" ||
+      name === "endSponsoringFutureReserves"
+    );
+  });
+  if (hasSponsorshipOp) {
+    return err(
+      SorokitErrorCode.INVALID_TRANSACTION,
+      "Operations must not already contain begin/end sponsorship operations",
+    );
+  }
+
+  try {
+    const source = new Account(sourceKey, "0");
+    const builder = new TransactionBuilder(source, {
+      fee: options.fee ?? "100",
+      networkPassphrase: options.networkPassphrase ?? "Test SDF Network ; September 2015",
+      ...(options.memo ? { memo: options.memo } : {}),
+    });
+    if (options.timeout !== undefined) {
+      builder.setTimeout(options.timeout);
+    }
+    for (const op of wrapOperations(operations, sponsorKey, sponsoredKey)) {
+      builder.addOperation(op);
+    }
+    return ok(builder.build());
+  } catch (cause) {
+    return err(
+      SorokitErrorCode.TX_BUILD_FAILED,
+      `Failed to build sponsorship transaction: ${toMessage(cause)}`,
+      cause,
+    );
+  }
+}
+
+/**
+ * Revoke the sponsorship of an account's reserves.
+ *
+ * @param accountKey - `G...` address of the sponsored account.
+ * @param sourceKey  - Optional `G...` source account for the operation.
+ * @returns `ok(xdr.Operation)`; `INVALID_ADDRESS` for a bad address.
+ */
+export function revokeAccountSponsorship(
+  accountKey: string,
+  sourceKey?: string,
+): SorokitResult<xdr.Operation> {
+  if (!accountKey || !isValidPublicKey(accountKey)) {
+    return err(
+      SorokitErrorCode.INVALID_ADDRESS,
+      `Invalid account address: ${accountKey}`,
+    );
+  }
+  if (sourceKey !== undefined && (!sourceKey || !isValidPublicKey(sourceKey))) {
+    return err(
+      SorokitErrorCode.INVALID_ADDRESS,
+      `Invalid source address: ${sourceKey}`,
+    );
+  }
+  try {
+    return ok(
+      Operation.revokeAccountSponsorship({
+        account: accountKey,
+        ...(sourceKey ? { source: sourceKey } : {}),
+      }),
+    );
+  } catch (cause) {
+    return err(
+      SorokitErrorCode.TX_BUILD_FAILED,
+      `Failed to build revoke account sponsorship operation: ${toMessage(cause)}`,
+      cause,
+    );
+  }
+}
+
+/**
+ * Revoke the sponsorship of a trustline's reserves.
+ *
+ * @param accountKey - `G...` address of the sponsored account.
+ * @param asset      - Asset of the trustline.
+ * @param sourceKey  - Optional `G...` source account for the operation.
+ * @returns `ok(xdr.Operation)`; `INVALID_ADDRESS` for a bad address.
+ */
+export function revokeTrustlineSponsorship(
+  accountKey: string,
+  asset: Asset,
+  sourceKey?: string,
+): SorokitResult<xdr.Operation> {
+  if (!accountKey || !isValidPublicKey(accountKey)) {
+    return err(
+      SorokitErrorCode.INVALID_ADDRESS,
+      `Invalid account address: ${accountKey}`,
+    );
+  }
+  if (sourceKey !== undefined && (!sourceKey || !isValidPublicKey(sourceKey))) {
+    return err(
+      SorokitErrorCode.INVALID_ADDRESS,
+      `Invalid source address: ${sourceKey}`,
+    );
+  }
+  try {
+    return ok(
+      Operation.revokeTrustlineSponsorship({
+        account: accountKey,
+        asset,
+        ...(sourceKey ? { source: sourceKey } : {}),
+      }),
+    );
+  } catch (cause) {
+    return err(
+      SorokitErrorCode.TX_BUILD_FAILED,
+      `Failed to build revoke trustline sponsorship operation: ${toMessage(cause)}`,
+      cause,
+    );
+  }
+}
+
+/**
+ * Revoke the sponsorship of an offer's reserves.
+ *
+ * @param sellerKey - `G...` address of the sponsored account.
+ * @param offerId   - ID of the sponsored offer.
+ * @param sourceKey - Optional `G...` source account for the operation.
+ * @returns `ok(xdr.Operation)`; `INVALID_ADDRESS` for a bad address.
+ */
+export function revokeOfferSponsorship(
+  sellerKey: string,
+  offerId: string,
+  sourceKey?: string,
+): SorokitResult<xdr.Operation> {
+  if (!sellerKey || !isValidPublicKey(sellerKey)) {
+    return err(
+      SorokitErrorCode.INVALID_ADDRESS,
+      `Invalid seller address: ${sellerKey}`,
+    );
+  }
+  if (sourceKey !== undefined && (!sourceKey || !isValidPublicKey(sourceKey))) {
+    return err(
+      SorokitErrorCode.INVALID_ADDRESS,
+      `Invalid source address: ${sourceKey}`,
+    );
+  }
+  try {
+    return ok(
+      Operation.revokeOfferSponsorship({
+        seller: sellerKey,
+        offerId,
+        ...(sourceKey ? { source: sourceKey } : {}),
+      }),
+    );
+  } catch (cause) {
+    return err(
+      SorokitErrorCode.TX_BUILD_FAILED,
+      `Failed to build revoke offer sponsorship operation: ${toMessage(cause)}`,
+      cause,
+    );
+  }
+}
+
+/**
+ * Revoke the sponsorship of a data entry's reserves.
+ *
+ * @param accountKey - `G...` address of the sponsored account.
+ * @param dataName   - Name of the sponsored data entry.
+ * @param sourceKey  - Optional `G...` source account for the operation.
+ * @returns `ok(xdr.Operation)`; `INVALID_ADDRESS` for a bad address.
+ */
+export function revokeDataSponsorship(
+  accountKey: string,
+  dataName: string,
+  sourceKey?: string,
+): SorokitResult<xdr.Operation> {
+  if (!accountKey || !isValidPublicKey(accountKey)) {
+    return err(
+      SorokitErrorCode.INVALID_ADDRESS,
+      `Invalid account address: ${accountKey}`,
+    );
+  }
+  if (sourceKey !== undefined && (!sourceKey || !isValidPublicKey(sourceKey))) {
+    return err(
+      SorokitErrorCode.INVALID_ADDRESS,
+      `Invalid source address: ${sourceKey}`,
+    );
+  }
+  try {
+    return ok(
+      Operation.revokeDataSponsorship({
+        account: accountKey,
+        name: dataName,
+        ...(sourceKey ? { source: sourceKey } : {}),
+      }),
+    );
+  } catch (cause) {
+    return err(
+      SorokitErrorCode.TX_BUILD_FAILED,
+      `Failed to build revoke data sponsorship operation: ${toMessage(cause)}`,
+      cause,
+    );
+  }
+}
+
+/**
+ * Tracks sponsored accounts and the number of reserves sponsored for each.
+ *
+ * Useful for keeping a local view of sponsorship relationships so they can be
+ * validated and revoked cleanly.
+ */
+export class SponsorshipTracker {
+  private readonly sponsors = new Map<string, Set<string>>();
+  private readonly reserves = new Map<string, number>();
+
+  /**
+   * Record that `sponsorKey` sponsors `sponsoredKey`.
+   *
+   * @returns `true` if the relationship was newly recorded, `false` if it
+   *          already existed.
+   */
+  addSponsorship(sponsorKey: string, sponsoredKey: string, reserveCount = 1): boolean {
+    if (!isValidPublicKey(sponsorKey) || !isValidPublicKey(sponsoredKey)) {
+      throw new Error("SponsorshipTracker requires valid G... addresses");
+    }
+    if (sponsorKey === sponsoredKey) {
+      throw new Error("Sponsor must differ from the sponsored account");
+    }
+    let sponsored = this.sponsors.get(sponsorKey);
+    if (!sponsored) {
+      sponsored = new Set<string>();
+      this.sponsors.set(sponsorKey, sponsored);
+    }
+    const isNew = !sponsored.has(sponsoredKey);
+    sponsored.add(sponsoredKey);
+    const key = `${sponsorKey}:${sponsoredKey}`;
+    this.reserves.set(key, (this.reserves.get(key) ?? 0) + reserveCount);
+    return isNew;
+  }
+
+  /**
+   * Remove a sponsorship relationship.
+   *
+   * @returns `true` if the relationship existed and was removed.
+   */
+  removeSponsorship(sponsorKey: string, sponsoredKey: string): boolean {
+    const sponsored = this.sponsors.get(sponsorKey);
+    if (!sponsored || !sponsored.has(sponsoredKey)) return false;
+    sponsored.delete(sponsoredKey);
+    if (sponsored.size === 0) this.sponsors.delete(sponsorKey);
+    this.reserves.delete(`${sponsorKey}:${sponsoredKey}`);
+    return true;
+  }
+
+  /** Whether `sponsorKey` currently sponsors `sponsoredKey`. */
+  isSponsoredBy(sponsorKey: string, sponsoredKey: string): boolean {
+    return this.sponsors.get(sponsorKey)?.has(sponsoredKey) ?? false;
+  }
+
+  /** All accounts sponsored by `sponsorKey`. */
+  getSponsoredAccounts(sponsorKey: string): string[] {
+    return Array.from(this.sponsors.get(sponsorKey) ?? []);
+  }
+
+  /** Number of reserves recorded for a sponsorship relationship. */
+  getReserveCount(sponsorKey: string, sponsoredKey: string): number {
+    return this.reserves.get(`${sponsorKey}:${sponsoredKey}`) ?? 0;
+  }
+
+  /** Total number of reserves recorded across all relationships. */
+  getTotalReserves(): number {
+    let total = 0;
+    for (const count of this.reserves.values()) total += count;
+    return total;
+  }
+
+  /** Clear all tracked sponsorships. */
+  clear(): void {
+    this.sponsors.clear();
+    this.reserves.clear();
   }
 }
