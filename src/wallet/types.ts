@@ -92,7 +92,9 @@ export type WalletCapabilityId =
   | "account.multi"
   | "account.switch"
   | "transaction.sign"
+  | "transaction.sign_offline"
   | "transaction.sign_multisig"
+  | "transaction.sign_batch"
   | "transaction.sign_soroban"
   | "hardware.signing"
   | "qr.signing"
@@ -262,7 +264,14 @@ export interface AccountSwitchResult {
 }
 
 /** Known wallet capability flags used for recommendation filtering. */
-export type WalletFeature = "multisig" | "hardware" | "ledger" | "trezor" | "qr";
+export type WalletFeature =
+  | "multisig"
+  | "hardware"
+  | "ledger"
+  | "trezor"
+  | "qr"
+  | "offline"
+  | "batch";
 
 /** A wallet adapter with its availability status and feature set. */
 export interface DetectedWallet {

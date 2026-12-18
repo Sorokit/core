@@ -21,7 +21,8 @@
  */
 
 import { WalletType } from "../types";
-import type { WalletAdapter, SignTransactionInput } from "../types";
+import type { WalletAdapter, WalletCapabilities, SignTransactionInput } from "../types";
+import { buildAdapterCapabilities } from "../capabilities";
 import { ok, err, SorokitErrorCode } from "../../shared/response";
 import type { SorokitResult } from "../../shared/response";
 import { isUserRejection, isTimeoutError, toMessage } from "../../shared";
@@ -206,6 +207,10 @@ export class WalletConnectAdapter implements WalletAdapter {
    */
   isAvailable(): boolean {
     return true;
+  }
+
+  getCapabilities(): WalletCapabilities {
+    return buildAdapterCapabilities(this.walletType);
   }
 
   /**

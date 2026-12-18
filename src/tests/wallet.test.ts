@@ -43,8 +43,37 @@ import {
   FreighterAdapter,
   XBullAdapter,
   LobstrAdapter,
+  HanaAdapter,
+  AlbedoAdapter,
   RabetAdapter,
+  WalletConnectAdapter,
 } from "../wallet/adapters";
+import {
+  buildStellarBip32Path,
+  validateBip32Path,
+  parseStellarBip32AccountIndex,
+  openHardwareTransport,
+  withHardwareTransport,
+  connectHardwareWallet,
+  disconnectHardwareWallet,
+  deriveHardwareWalletKey,
+  deriveHardwareWalletKeys,
+  signTransactionWithHardwareWallet,
+  createLedgerHardwareWalletAdapter,
+  createTrezorHardwareWalletAdapter,
+  HardwareWalletManager,
+  type HardwareWalletTransportFactory,
+} from "../wallet/hardwareWallet";
+import {
+  WALLET_CAPABILITY_IDS,
+  getWalletCapabilities,
+  discoverAdapterCapabilities,
+  probeWalletCapability,
+  probeWalletCapabilities,
+  negotiateWalletAdapter,
+  routeByCapability,
+  getAdapterCapabilityMatrix,
+} from "../wallet/capabilities";
 import { WalletType } from "../wallet/types";
 import { ok, err, SorokitErrorCode } from "../shared/response";
 import { createSorokitClient } from "../client/createSorokitClient";
@@ -2104,5 +2133,227 @@ describe("wallet discovery (#wallet-discovery)", () => {
         expect(result.data.accounts[0].domain).toBe("stellar.org");
       }
     });
+  });
+});
+
+describe("hardware wallet integration helpers (#1120)", () => {
+  it("builds, validates, and parses SEP-0005 Stellar BIP-32 paths", () => {
+    expect(buildStellarBip32Path(0)).toBe("44'/148'/0'");
+    expect(buildStellarBip32Path(3, { includeMasterPrefix: true })).toBe("m/44'/148'/3'");
+    expect(validateBip32Path("44'/148'/0'")).toBe(true);
+    expect(validateBip32Path("m/44'/148'/2'")).toBe(true);
+    expect(validateBip32Path("invalid-path")).toBe(false);
+    expect(parseStellarBip32AccountIndex("44'/148'/5'")).toBe(5);
+    expect(parseStellarBip32AccountIndex("m/44'/148'/7'")).toBe(7);
+    expect(parseStellarBip32AccountIndex("44'/60'/0'")).toBeNull();
+  });
+
+  it("manages hardware transport setup and guaranteed cleanup", async () => {
+    let open = false;
+    const closeSpy = vi.fn(async () => {
+      open = false;
+    });
+    const factory: HardwareWalletTransportFactory = {
+      kind: "webusb",
+      isSupported: () => true,
+      open: async () => {
+        open = true;
+        return {
+          kind: "webusb",
+          isOpen: () => open,
+          close: closeSpy,
+        };
+      },
+    };
+
+    const opened = await openHardwareTransport(factory);
+    expect(opened.status).toBe("ok");
+    if (opened.status === "ok") {
+      expect(opened.data.kind).toBe("webusb");
+      await opened.data.close();
+      expect(closeSpy).toHaveBeenCalledTimes(1);
+    }
+
+    const withRes = await withHardwareTransport(factory, async () => ok("signed"));
+    expect(withRes.status).toBe("ok");
+    expect(closeSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it("connects, derives BIP-32 keys, signs transactions, and disconnects with Ledger adapter", async () => {
+    const keypair = Keypair.random();
+    const keypair1 = Keypair.random();
+    const closeMock = vi.fn().mockResolvedValue(undefined);
+    const ledgerAdapter = createLedgerHardwareWalletAdapter(
+      async () => ({
+        getPublicKey: vi.fn(async (path: string) => ({
+          publicKey: path === "44'/148'/1'" ? keypair1.publicKey() : keypair.publicKey(),
+        })),
+        signTransaction: vi.fn(async (_path: string, sigBase: Buffer | Uint8Array) => ({
+          signature: keypair.sign(Buffer.from(sigBase)),
+        })),
+        transport: { close: closeMock },
+      }),
+      { transportKind: "webusb", deviceModel: "Nano X" },
+    );
+
+    const conn = await connectHardwareWallet(ledgerAdapter, { transport: "webusb" });
+    expect(conn.status).toBe("ok");
+    if (conn.status !== "ok") return;
+
+    const derivedKeys = await deriveHardwareWalletKeys(ledgerAdapter, conn.data, 2, 0);
+    expect(derivedKeys.status).toBe("ok");
+    if (derivedKeys.status === "ok") {
+      expect(derivedKeys.data).toHaveLength(2);
+      expect(derivedKeys.data[0]?.publicKey).toBe(keypair.publicKey());
+      expect(derivedKeys.data[1]?.publicKey).toBe(keypair1.publicKey());
+    }
+
+    const tx = new TransactionBuilder(new Account(keypair.publicKey(), "1"), {
+      fee: BASE_FEE,
+      networkPassphrase: Networks.TESTNET,
+    })
+      .addOperation(Operation.manageData({ name: "hw", value: "ledger" }))
+      .setTimeout(30)
+      .build();
+
+    const signed = await signTransactionWithHardwareWallet(ledgerAdapter, conn.data, {
+      transactionXdr: tx.toXDR(),
+      networkPassphrase: Networks.TESTNET,
+    });
+    expect(signed.status).toBe("ok");
+    if (signed.status === "ok") {
+      expect(envelopeSignatures(signed.data)).toHaveLength(1);
+    }
+
+    const disc = await disconnectHardwareWallet(ledgerAdapter, conn.data);
+    expect(disc.status).toBe("ok");
+    expect(closeMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("supports Trezor adapter and HardwareWalletManager lifecycle", async () => {
+    const keypair = Keypair.random();
+    const disposeMock = vi.fn().mockResolvedValue(undefined);
+    const trezorAdapter = createTrezorHardwareWalletAdapter(
+      async () => ({
+        getAddress: vi.fn(async () => ({ address: keypair.publicKey() })),
+        signTransaction: vi.fn(async () => ({ signature: Buffer.alloc(64, 9) })),
+        dispose: disposeMock,
+      }),
+      { transportKind: "usb" },
+    );
+
+    const manager = new HardwareWalletManager([trezorAdapter]);
+    const connected = await manager.connect("TREZOR", { transport: "usb" });
+    expect(connected.status).toBe("ok");
+
+    const derived = await manager.deriveKey("TREZOR", { accountIndex: 0, includeMasterPrefix: true });
+    expect(derived.status).toBe("ok");
+    if (derived.status === "ok") {
+      expect(derived.data.publicKey).toBe(keypair.publicKey());
+      expect(derived.data.path).toBe("m/44'/148'/0'");
+    }
+
+    const disconnected = await manager.disconnectAll();
+    expect(disconnected.status).toBe("ok");
+    expect(disposeMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects unsupported transport on connectHardwareWallet", async () => {
+    const ledgerAdapter = createLedgerHardwareWalletAdapter(async () => {
+      throw new Error("should not be called");
+    });
+    const res = await connectHardwareWallet(ledgerAdapter, { transport: "bridge" });
+    expect(res.status).toBe("error");
+    if (res.status === "error") {
+      expect(res.error.code).toBe(SorokitErrorCode.WALLET_CONNECT_FAILED);
+    }
+  });
+});
+
+describe("wallet capability negotiation (#1119)", () => {
+  it("all built-in adapters report capabilities before connection", () => {
+    const kit = mockKit();
+    const adapters: WalletAdapter[] = [
+      new FreighterAdapter(kit),
+      new XBullAdapter(kit),
+      new LobstrAdapter(kit),
+      new HanaAdapter(kit),
+      new RabetAdapter(),
+      new AlbedoAdapter(),
+      new WalletConnectAdapter({ projectId: "test-project-id" }),
+    ];
+
+    for (const adapter of adapters) {
+      expect(typeof adapter.getCapabilities).toBe("function");
+      const caps = discoverAdapterCapabilities(adapter);
+      expect(caps.walletType).toBe(adapter.walletType);
+      expect(caps.supports(WALLET_CAPABILITY_IDS.transactionSign)).toBe(true);
+      expect(caps.capabilities.some((c) => c.source === "adapter")).toBe(true);
+    }
+  });
+
+  it("probes offline, multisig, batch, and hardware capabilities via shorthand or canonical ID", () => {
+    const xbull = new XBullAdapter(mockKit());
+    const freighter = new FreighterAdapter(mockKit());
+
+    const xbullHardware = probeWalletCapability(xbull, "hardware");
+    expect(xbullHardware.supported).toBe(true);
+    expect(xbullHardware.capabilityId).toBe(WALLET_CAPABILITY_IDS.hardwareSigning);
+
+    const freighterOffline = probeWalletCapability(freighter, "offline");
+    expect(freighterOffline.supported).toBe(true);
+
+    const freighterBatch = probeWalletCapability(freighter, "batch");
+    expect(freighterBatch.supported).toBe(false);
+
+    const probe = probeWalletCapabilities(freighter, ["offline", "multisig", "hardware"]);
+    expect(probe.satisfied).toBe(false);
+    expect(probe.matched).toContain(WALLET_CAPABILITY_IDS.transactionSignOffline);
+    expect(probe.matched).toContain(WALLET_CAPABILITY_IDS.transactionSignMultisig);
+    expect(probe.missing).toEqual([WALLET_CAPABILITY_IDS.hardwareSigning]);
+  });
+
+  it("negotiates the best adapter and routes operations based on capabilities", async () => {
+    const availableFreighter: WalletAdapter = {
+      walletType: WalletType.FREIGHTER,
+      isAvailable: () => true,
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+      signTransaction: vi.fn(),
+      getCapabilities: () => getWalletCapabilities(new FreighterAdapter(mockKit())),
+    };
+    const availableXBull: WalletAdapter = {
+      walletType: WalletType.XBULL,
+      isAvailable: () => true,
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+      signTransaction: vi.fn().mockResolvedValue(ok("signed-by-xbull")),
+      getCapabilities: () => getWalletCapabilities(new XBullAdapter(mockKit())),
+    };
+
+    const match = negotiateWalletAdapter([availableFreighter, availableXBull], {
+      required: ["multisig", "batch"],
+      preferred: ["hardware"],
+    });
+    expect(match.status).toBe("ok");
+    if (match.status === "ok") {
+      expect(match.data.adapter.walletType).toBe(WalletType.XBULL);
+      expect(match.data.matchedPreferred).toContain(WALLET_CAPABILITY_IDS.hardwareSigning);
+    }
+
+    const routed = await routeByCapability(
+      [availableFreighter, availableXBull],
+      { required: ["hardware", "offline"] },
+      async (adapter) => ok(adapter.walletType),
+    );
+    expect(routed.status).toBe("ok");
+    if (routed.status === "ok") {
+      expect(routed.data).toBe(WalletType.XBULL);
+    }
+
+    const matrix = getAdapterCapabilityMatrix();
+    expect(matrix[WalletType.XBULL].hardware).toBe(true);
+    expect(matrix[WalletType.FREIGHTER].offline).toBe(true);
+    expect(matrix[WalletType.WALLETCONNECT].qr).toBe(true);
   });
 });

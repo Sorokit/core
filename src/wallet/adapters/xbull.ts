@@ -8,9 +8,11 @@
 import { WalletType } from "../types";
 import type {
   WalletAdapter,
+  WalletCapabilities,
   SignTransactionInput,
   SWKInstance,
 } from "../types";
+import { buildAdapterCapabilities } from "../capabilities";
 import { ok, err, SorokitErrorCode } from "../../shared/response";
 import type { SorokitResult } from "../../shared/response";
 import { isBrowser, isNetworkConnectivityError, isTimeoutError, toMessage } from "../../shared";
@@ -27,6 +29,10 @@ export class XBullAdapter implements WalletAdapter {
 
   isAvailable(): boolean {
     return isBrowser();
+  }
+
+  getCapabilities(): WalletCapabilities {
+    return buildAdapterCapabilities(this.walletType);
   }
 
   async connect(): Promise<SorokitResult<string>> {

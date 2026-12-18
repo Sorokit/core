@@ -1,4 +1,25 @@
-export { getWalletCapabilities, WALLET_CAPABILITY_IDS } from "./capabilities";
+export {
+  getWalletCapabilities,
+  discoverAdapterCapabilities,
+  probeWalletCapability,
+  probeWalletCapabilities,
+  negotiateWalletAdapter,
+  routeByCapability,
+  buildAdapterCapabilities,
+  resolveCapabilityId,
+  getAdapterCapabilityMatrix,
+  ADAPTER_CAPABILITY_PROFILES,
+  WALLET_CAPABILITY_IDS,
+} from "./capabilities";
+export type {
+  NegotiatedCapability,
+  CapabilityQuery,
+  CapabilityProbeResult,
+  CapabilityNegotiationResult,
+  CapabilityNegotiationOptions,
+  CapabilityNegotiationMatch,
+  AdapterCapabilityProfile,
+} from "./capabilities";
 export { connectWallet } from "./connect";
 export { disconnectWallet } from "./disconnect";
 export { WalletConnectionManager } from "./connection";
@@ -687,11 +708,36 @@ export function createLocalStorageAdapter(
 }
 
 export {
+  STELLAR_BIP32_COIN_TYPE,
+  STELLAR_BIP32_PREFIX,
+  buildStellarBip32Path,
+  validateBip32Path,
+  parseStellarBip32AccountIndex,
+  openHardwareTransport,
+  closeHardwareTransport,
+  withHardwareTransport,
   discoverHardwareWallets,
+  connectHardwareWallet,
+  disconnectHardwareWallet,
   getHardwareWalletPublicKey,
+  deriveHardwareWalletKey,
+  deriveHardwareWalletKeys,
   signTransactionWithHardwareWallet,
+  createLedgerHardwareWalletAdapter,
+  createTrezorHardwareWalletAdapter,
+  HardwareWalletManager,
 } from "./hardwareWallet";
 export type {
+  HardwareWalletTransportType,
+  HardwareWalletVendor,
+  HardwareWalletTransport,
+  HardwareWalletTransportFactory,
+  ManagedHardwareTransport,
+  Bip32DerivationOptions,
+  DerivedHardwareKey,
+  HardwareWalletConnectOptions,
+  LedgerHardwareAdapterOptions,
+  TrezorHardwareAdapterOptions,
   HardwareWalletAdapter,
   HardwareWalletDevice,
   HardwareWalletCapabilities,

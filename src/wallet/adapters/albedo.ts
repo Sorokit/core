@@ -25,7 +25,8 @@
  */
 
 import { WalletType } from "../types";
-import type { WalletAdapter, SignTransactionInput } from "../types";
+import type { WalletAdapter, WalletCapabilities, SignTransactionInput } from "../types";
+import { buildAdapterCapabilities } from "../capabilities";
 import { ok, err, SorokitErrorCode } from "../../shared/response";
 import type { SorokitResult } from "../../shared/response";
 import { isBrowser, isUserRejection, isTimeoutError, toMessage } from "../../shared";
@@ -113,6 +114,10 @@ export class AlbedoAdapter implements WalletAdapter {
    */
   isAvailable(): boolean {
     return isBrowser();
+  }
+
+  getCapabilities(): WalletCapabilities {
+    return buildAdapterCapabilities(this.walletType);
   }
 
   /**

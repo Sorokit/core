@@ -1,6 +1,7 @@
 /** Rabet extension API adapter: https://docs.rabet.io/api/api-refrence */
 import { WalletType } from "../types";
-import type { WalletAdapter, SignTransactionInput, SWKInstance } from "../types";
+import type { WalletAdapter, WalletCapabilities, SignTransactionInput, SWKInstance } from "../types";
+import { buildAdapterCapabilities } from "../capabilities";
 import { ok, err, SorokitErrorCode } from "../../shared/response";
 import type { SorokitResult } from "../../shared/response";
 import { isUserRejection } from "../../shared";
@@ -62,6 +63,10 @@ export class RabetAdapter implements WalletAdapter {
     } catch {
       return false;
     }
+  }
+
+  getCapabilities(): WalletCapabilities {
+    return buildAdapterCapabilities(this.walletType);
   }
 
   async connect(): Promise<SorokitResult<string>> {
