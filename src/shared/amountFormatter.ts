@@ -1,11 +1,20 @@
 /**
- * Locale-aware amount formatting (#616).
+ * Locale-aware amount formatting and parsing (#616, #1085).
  *
- * Converts a raw stroop amount into a human-readable string, honoring the
- * asset's decimal precision (7 for a classic Stellar asset; a configurable
- * `decimals` for anything else, e.g. a Soroban token) and the caller's
- * locale via `Intl.NumberFormat` rather than hand-rolled grouping/decimal
- * separator logic.
+ * `formatAmount` converts a raw stroop amount into a human-readable string,
+ * honoring the asset's decimal precision (7 for a classic Stellar asset; a
+ * configurable `decimals` for anything else, e.g. a Soroban token) and the
+ * caller's locale via `Intl.NumberFormat` rather than hand-rolled
+ * grouping/decimal separator logic.
+ *
+ * `parseAmount` is the inverse: it turns a locale-formatted decimal string
+ * back into a raw integer amount (stroops, by default), stripping the
+ * locale's grouping separator and normalising its decimal separator before
+ * parsing. Unlike `xlmToStroops` (amountValidation.ts), which rejects any
+ * input with more than 7 fractional digits, `parseAmount` rounds excess
+ * precision and reports it via `precisionLost` rather than erroring — useful
+ * for free-form user input where silent rounding (with a visible warning)
+ * is preferable to a hard validation failure.
  */
 
 import { err, ok, SorokitErrorCode } from "./response";
@@ -201,4 +210,99 @@ function roundFractionDigits(
     return { digits: "0".repeat(precision), carry: true };
   }
   return { digits: roundedStr.padStart(precision, "0"), carry: false };
+}
+
+export interface ParseAmountOptions {
+  /** BCP 47 locale tag the input string is formatted in, e.g. "en-US", "de-DE". Defaults to "en-US". */
+  locale?: string;
+  /**
+   * Decimal precision of the *output* integer amount. Defaults to 7
+   * (Stellar classic stroop precision). Pass a token's own decimals for a
+   * Soroban asset whose amount isn't stroop-denominated.
+   */
+  decimals?: number;
+}
+
+export interface ParsedAmount {
+  /** The parsed amount as a raw integer string (stroops, by default). */
+  raw: string;
+  /**
+   * True when the input had more fractional digits than `decimals` and
+   * was rounded (half-up) to fit. Callers can surface this as a warning
+   * ("your input was rounded to 7 decimal places") without failing the
+   * parse outright.
+   */
+  precisionLost: boolean;
+}
+
+/**
+ * Parse a locale-formatted decimal string into a raw integer amount
+ * (stroops, by default) — the inverse of `formatAmount`.
+ *
+ * @example
+ * parseAmount("100.00", { locale: "en-US" });
+ * // { raw: "1000000000", precisionLost: false } - 100 XLM in stroops
+ *
+ * @example
+ * parseAmount("100,00", { locale: "de-DE" });
+ * // { raw: "1000000000", precisionLost: false } - German decimal separator
+ *
+ * @example
+ * parseAmount("1,234.56789012", { locale: "en-US" });
+ * // { raw: "12345678901", precisionLost: true } - rounded to 7 decimals
+ */
+export function parseAmount(
+  input: string,
+  options: ParseAmountOptions = {},
+): SorokitResult<ParsedAmount> {
+  if (typeof input !== "string" || input.trim() === "") {
+    return err(SorokitErrorCode.VALIDATION, "Amount string must be a non-empty string.");
+  }
+
+  const decimals = options.decimals ?? DEFAULT_ASSET_DECIMALS;
+  if (!Number.isInteger(decimals) || decimals < 0 || decimals > 20) {
+    return err(
+      SorokitErrorCode.VALIDATION,
+      `decimals must be an integer between 0 and 20, got ${decimals}.`,
+    );
+  }
+
+  const locale = options.locale ?? "en-US";
+  if (!isValidLocale(locale)) {
+    return err(SorokitErrorCode.VALIDATION, `Invalid locale: "${locale}".`);
+  }
+
+  const groupSeparator =
+    new Intl.NumberFormat(locale).formatToParts(11111).find((part) => part.type === "group")
+      ?.value ?? ",";
+  const decimalSeparator =
+    new Intl.NumberFormat(locale).formatToParts(1.1).find((part) => part.type === "decimal")
+      ?.value ?? ".";
+
+  const withoutGrouping = input.trim().split(groupSeparator).join("");
+  const plainDecimal =
+    decimalSeparator === "." ? withoutGrouping : withoutGrouping.split(decimalSeparator).join(".");
+
+  const negative = plainDecimal.startsWith("-");
+  const unsigned = negative ? plainDecimal.slice(1) : plainDecimal;
+
+  if (!/^\d+(?:\.\d+)?$/.test(unsigned)) {
+    return err(
+      SorokitErrorCode.VALIDATION,
+      `Amount "${input}" is not a valid decimal number for locale "${locale}".`,
+    );
+  }
+
+  const [wholeDigits = "0", fractionDigits = ""] = unsigned.split(".");
+  const { digits: roundedFraction, carry } = roundFractionDigits(fractionDigits, decimals);
+  const precisionLost = fractionDigits.length > decimals;
+
+  const whole = carry ? BigInt(wholeDigits) + 1n : BigInt(wholeDigits);
+  const paddedFraction = roundedFraction.padEnd(decimals, "0");
+  const raw = whole * 10n ** BigInt(decimals) + BigInt(paddedFraction || "0");
+
+  return ok({
+    raw: negative ? `-${raw.toString()}` : raw.toString(),
+    precisionLost,
+  });
 }
