@@ -427,8 +427,8 @@ export {
 export type {
   BatchSubmissionResult,
   BatchTransactionStatus,
-  BatchSubmissionOptions,
-  TransactionBatchStatus,
+  BatchConfig as BatchSubmissionOptions,
+  BatchTransactionStatus as TransactionBatchStatus,
 } from "./batchSubmitter";
 export {
   buildTimeLockTransaction,
@@ -796,3 +796,28 @@ export {
   finalizeTransaction,
 } from "./multiSigCoordinator";
 export type { SignatureCollectionProgress } from "./multiSigCoordinator";
+
+// ─── Rate-limited batch submission (#1092) ───────────────────────────────────
+export {
+  submitBatchWithRateLimit,
+  submitTransactionBatch,
+  BatchSubmitRunner,
+  createBatchSubmitRunner,
+  computeBatchRetryDelay,
+  isRetryableSubmitError,
+  isRetryableSubmitFailure,
+  resolveBatchSubmitIntervalMs,
+  DEFAULT_BATCH_SUBMISSIONS_PER_SECOND,
+  DEFAULT_BATCH_MAX_RETRIES,
+  DEFAULT_BATCH_RETRY_BACKOFF_MS,
+  MAX_BATCH_SUBMIT_SIZE,
+} from "./batchSubmit";
+export type {
+  BatchSubmitItem,
+  BatchSubmitItemStatus,
+  BatchSubmitItemResult,
+  BatchSubmitProgress,
+  BatchSubmitReport,
+  BatchSubmitConfig,
+  BatchSubmitHandle,
+} from "./batchSubmit";

@@ -545,15 +545,14 @@ export type {
 // ─── Batch transaction submission (#589) ──────────────────────────────────────
 export {
   submitBatch,
-  getTransactionStatus as getBatchTransactionStatus,
   generateRollbackInstructions,
   wasAtomicExecuted,
   suggestRetryStrategy,
 } from "./transaction/batchSubmitter";
 export type {
-  TransactionBatchStatus,
+  BatchTransactionStatus as TransactionBatchStatus,
   BatchTransactionStatus,
-  BatchSubmissionOptions,
+  BatchConfig as BatchSubmissionOptions,
   BatchSubmissionResult,
 } from "./transaction/batchSubmitter";
 
@@ -2277,3 +2276,89 @@ export { getAssetCreationSteps, prepareAssetForIssuing } from "./account/assetCr
 export type { AssetCreationStep, AssetIssuingPreset } from "./account/assetCreationHelper";
 export { createOperationDebugger } from "./shared/operationDebug";
 export type { OperationDebugger } from "./shared/operationDebug";
+
+// ─── Horizon error mapping (#913) & RPC error mapping (#914) ─────────────────
+export { mapHorizonError, mapRpcError } from "./shared/errorMapping";
+
+// ─── Offer Manager (#1090) ────────────────────────────────────────────────────
+export {
+  OfferManager,
+  createOfferManager,
+} from "./utility/offerManager";
+export type {
+  OfferAsset,
+  TrackedOffer,
+  OfferPortfolioSummary,
+  OfferManagerConfig,
+  AddOfferOptions,
+  RefreshResult,
+  RebalanceResult,
+} from "./utility/offerManager";
+
+// ─── Trustline Manager (#1091) ────────────────────────────────────────────────
+export {
+  TrustlineManager as UtilityTrustlineManager,
+  createTrustlineManager as createUtilityTrustlineManager,
+  TRUSTLINE_MINIMUM_RECOMMENDED_LIMIT,
+  TRUSTLINE_DEFAULT_RECOMMENDED_LIMIT,
+} from "./utility/trustlineManager";
+export type {
+  TrustlineAsset,
+  TrustlineWarningCode,
+  TrustlineWarning,
+  TrustlineCreationCheck,
+  TrustlineRemovalCheck,
+  TrustlineAuditEntry,
+  TrustlineAuditReport,
+  TrustlineManagerConfig,
+} from "./utility/trustlineManager";
+
+// ─── Rate-limited batch submission (#1092) ────────────────────────────────────
+export {
+  submitBatchWithRateLimit,
+  submitTransactionBatch,
+  BatchSubmitRunner,
+  createBatchSubmitRunner,
+  computeBatchRetryDelay,
+  isRetryableSubmitError,
+  isRetryableSubmitFailure,
+  resolveBatchSubmitIntervalMs,
+  DEFAULT_BATCH_SUBMISSIONS_PER_SECOND,
+  DEFAULT_BATCH_MAX_RETRIES,
+  DEFAULT_BATCH_RETRY_BACKOFF_MS,
+  MAX_BATCH_SUBMIT_SIZE,
+} from "./transaction/batchSubmit";
+export type {
+  BatchSubmitItem,
+  BatchSubmitItemStatus,
+  BatchSubmitItemResult,
+  BatchSubmitProgress,
+  BatchSubmitReport,
+  BatchSubmitConfig,
+  BatchSubmitHandle,
+} from "./transaction/batchSubmit";
+
+// ─── Account funding automation (#1093) ──────────────────────────────────────
+export {
+  AccountFundingManager,
+  createAccountFundingManager,
+  createFriendbotProvider,
+  createCustomFunderProvider,
+  friendbotUrlForNetwork,
+  FRIENDBOT_TESTNET_URL,
+  FRIENDBOT_FUTURENET_URL,
+  DEFAULT_FUNDING_CONFIRMATION_TIMEOUT_MS,
+  DEFAULT_FUNDING_POLL_INTERVAL_MS,
+  DEFAULT_FUNDING_HISTORY_LIMIT,
+} from "./utility/accountFunding";
+export type {
+  FundingNetwork,
+  ProviderFundOutcome,
+  FundingProvider,
+  CustomFunderConfig,
+  FundingAttemptRecord,
+  FundingHistoryEntry,
+  FundAccountResult,
+  FundAccountOptions,
+  AccountFundingConfig,
+} from "./utility/accountFunding";

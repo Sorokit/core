@@ -18,7 +18,7 @@ import { isValidContractId } from "../shared/utils";
 import { DEFAULT_SOROBAN_TX_TIMEOUT_SECONDS } from "../shared/constants";
 import type { ResolvedNetworkConfig } from "../shared/types";
 import type { ContractInvokeParams, PreparedContractCall } from "./types";
-import { validatePublicKey } from "../shared/validation";
+import { validatePublicKey, validateNetworkPassphrase } from "../shared/validation";
 import { validateContractMethodMetadata, validateContractArgs, getContractMethods } from "./contractMetadata";
 import { validateContractAbi } from "./validateContractAbi";
 import { createHorizonServer, createSorobanServer } from "../shared/serverFactory";

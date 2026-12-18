@@ -70,6 +70,19 @@ export function mapHorizonErrorLegacy(
   throw new Error("Horizon error mapping unexpectedly produced a successful result");
 }
 
+/**
+ * Backwards/forwards-compatible alias: callers and tests import the legacy
+ * cause-mapping behaviour under the plain `mapHorizonError` name. The
+ * status/body-based mapper in `shared/errorMapping` keeps its own distinct
+ * export; this alias preserves this module's documented call shape.
+ */
+export function mapHorizonError(
+  error: unknown,
+  options: HorizonErrorMappingOptions = {},
+): SorokitError {
+  return mapHorizonErrorLegacy(error, options);
+}
+
 /** Convenience result helper for Horizon-facing modules. */
 export function horizonErrorResult<T>(
   error: unknown,

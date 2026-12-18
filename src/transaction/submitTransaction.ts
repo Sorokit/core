@@ -16,7 +16,8 @@ import type { SorokitCache } from "../shared/cache";
 import { DEFAULT_TX_CACHE_TTL_MS } from "../shared/constants";
 import { createHorizonServer, createSorobanServer } from "../shared/serverFactory";
 import { CircuitBreakerRegistry } from "../network/circuitBreaker";
-import { mapHorizonError, isSequenceError } from "../shared/horizonErrorMapper";
+import { mapHorizonErrorLegacy, isSequenceError } from "../shared/horizonErrorMapper";
+import { mapHorizonError } from "../shared/errorMapping";
 import { traceTransactionSubmit, type TelemetrySpan } from "../performance/telemetry";
 import { invalidateAccount } from "../account/getAccount";
 import { invalidateSequenceCacheEntry } from "./buildTransaction";
@@ -344,7 +345,7 @@ async function submitTransactionImpl(
         invalidateSequenceCacheAccounts(parsedTx);
       }
     }
-    const mapped = mapHorizonError(cause, {
+    const mapped = mapHorizonErrorLegacy(cause, {
       resource: "transaction",
       fallbackCode: SorokitErrorCode.TX_SUBMIT_FAILED,
     });
