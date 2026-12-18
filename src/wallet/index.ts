@@ -763,7 +763,11 @@ export {
   saveSession,
   restoreSession,
   clearSession,
+  clearSessionAsync,
+  revokeSession,
   isSessionValid,
+  isSessionRevoked,
+  clearRevokedSessions,
   saveWalletSession,
   loadWalletSession,
   clearWalletSession,
@@ -771,22 +775,35 @@ export {
   DEFAULT_SESSION_TTL_MS,
   encryptSessionPayload,
   decryptSessionPayload,
+  createLocalStorageSessionBackend,
+  createIndexedDBSessionBackend,
+  createMemorySessionBackend,
+  createCustomSessionBackend,
+  WalletSessionManager,
+  createWalletSessionManager,
 } from "./sessionPersistence";
 export type {
   SessionData,
   WalletConnection,
+  SessionStorageBackendType,
+  SessionStorageBackend,
+  IndexedDBSessionBackendOptions,
   SessionPersistenceOptions,
   EncryptedSessionPayload,
 } from "./sessionPersistence";
 export * from './sessionPersistence.js';
 
-// ─── Wallet event emitter and status change notifications (#613) ──────────────
+// ─── Wallet event emitter and status change notifications (#613, #1118) ───────
 export {
   WalletEventEmitter,
   createWalletEventEmitter,
   toConnectedEvent,
 } from "./eventEmitter";
 export type {
+  WalletConnectionStateSnapshot,
+  WalletConnectEvent,
+  WalletDisconnectEvent,
+  WalletAccountSwitchEvent,
   WalletEventMap,
   WalletEventName,
   WalletEventListener,

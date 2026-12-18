@@ -24,6 +24,18 @@ import {
   removeSignatureFromEnvelope,
   createSigningChallenge,
   mergeSignatures,
+  saveSession,
+  restoreSession,
+  revokeSession,
+  isSessionValid,
+  isSessionRevoked,
+  clearRevokedSessions,
+  createMemorySessionBackend,
+  createCustomSessionBackend,
+  createWalletSessionManager,
+  DEFAULT_SESSION_TTL_MS,
+  WalletEventEmitter,
+  createWalletEventEmitter,
 } from "../wallet/index";
 import {
   discoverWallet,
@@ -2104,5 +2116,231 @@ describe("wallet discovery (#wallet-discovery)", () => {
         expect(result.data.accounts[0].domain).toBe("stellar.org");
       }
     });
+  });
+});
+
+
+// ─── #1117 Wallet Session Persistence ─────────────────────────────────────────
+
+describe("Wallet Session Persistence (#1117)", () => {
+  const TEST_PUBLIC_KEY =
+    "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWNA";
+
+  beforeEach(() => {
+    clearRevokedSessions();
+  });
+
+  it("saves, encrypts, and restores a wallet session using a custom storage backend", async () => {
+    const rawStore = new Map<string, string>();
+    const backend = createCustomSessionBackend({
+      get: (key) => rawStore.get(key) ?? null,
+      set: (key, value) => {
+        rawStore.set(key, value);
+      },
+      remove: (key) => {
+        rawStore.delete(key);
+      },
+    });
+
+    const saved = await saveSession(
+      {
+        publicKey: TEST_PUBLIC_KEY,
+        walletType: WalletType.FREIGHTER,
+        network: "testnet",
+        metadata: { role: "admin", label: "Treasury" },
+      },
+      {
+        storageBackend: backend,
+        encryptionKey: "unit-test-secret-key",
+      },
+    );
+
+    expect(saved.status).toBe("ok");
+    if (saved.status !== "ok") return;
+    expect(saved.data.expiresAt - saved.data.connectedAt).toBe(DEFAULT_SESSION_TTL_MS);
+
+    // Ensure sensitive fields are encrypted at rest
+    const storedRaw = Array.from(rawStore.values())[0] ?? "";
+    expect(storedRaw).not.toContain(TEST_PUBLIC_KEY);
+    expect(storedRaw).not.toContain("Treasury");
+
+    const restored = await restoreSession({
+      storageBackend: backend,
+      encryptionKey: "unit-test-secret-key",
+    });
+    expect(restored.status).toBe("ok");
+    if (restored.status === "ok") {
+      expect(restored.data.publicKey).toBe(TEST_PUBLIC_KEY);
+      expect(restored.data.walletType).toBe(WalletType.FREIGHTER);
+      expect(restored.data.metadata).toEqual({ role: "admin", label: "Treasury" });
+    }
+  });
+
+  it("enforces session expiry TTL and cleans up expired sessions", async () => {
+    const backend = createMemorySessionBackend();
+    const saved = await saveSession(
+      { publicKey: TEST_PUBLIC_KEY, walletType: WalletType.XBULL },
+      { storageBackend: backend, ttlMs: 1 },
+    );
+    expect(saved.status).toBe("ok");
+
+    await new Promise((resolve) => setTimeout(resolve, 15));
+
+    const restored = await restoreSession({ storageBackend: backend });
+    expect(restored.status).toBe("error");
+    if (restored.status === "error") {
+      expect(restored.error.message).toContain("expired");
+    }
+  });
+
+  it("handles session revocation and secure cleanup on logout via WalletSessionManager", async () => {
+    const backend = createMemorySessionBackend();
+    const manager = createWalletSessionManager({
+      storageBackend: backend,
+      encryptionKey: "manager-secret",
+    });
+
+    const saved = await manager.save({
+      publicKey: TEST_PUBLIC_KEY,
+      walletType: WalletType.LOBSTR,
+      network: "mainnet",
+    });
+    expect(saved.status).toBe("ok");
+    if (saved.status !== "ok") return;
+
+    const sessionId = saved.data.sessionId!;
+    expect(manager.isValid(saved.data)).toBe(true);
+    expect(manager.isRevoked(sessionId)).toBe(false);
+
+    const logoutRes = await manager.logout();
+    expect(logoutRes.status).toBe("ok");
+    expect(manager.isRevoked(sessionId)).toBe(true);
+    expect(isSessionRevoked(sessionId)).toBe(true);
+    expect(isSessionValid(saved.data)).toBe(false);
+
+    const afterLogout = await manager.restore();
+    expect(afterLogout.status).toBe("error");
+  });
+
+  it("supports standalone revokeSession by explicit sessionId", async () => {
+    const backend = createMemorySessionBackend();
+    const saved = await saveSession(
+      { publicKey: TEST_PUBLIC_KEY },
+      { storageBackend: backend },
+    );
+    expect(saved.status).toBe("ok");
+    if (saved.status !== "ok") return;
+
+    await revokeSession({
+      storageBackend: backend,
+      sessionId: saved.data.sessionId,
+    });
+    expect(isSessionRevoked(saved.data.sessionId!)).toBe(true);
+  });
+});
+
+// ─── #1118 Wallet Connection Event Emitter ────────────────────────────────────
+
+describe("WalletEventEmitter connection transitions (#1118)", () => {
+  const ACCOUNT_1 = "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWNA";
+  const ACCOUNT_2 = "GBDEVU63Y6NTHJQQZIKVTC23NWLQVP3WJ2RI2OTSJTNYOIGICST6DUXR";
+
+  it("emits connect, accountSwitch, and disconnect events with before/after context", () => {
+    const emitter = createWalletEventEmitter();
+    const received: Array<{ event: string; beforeKey: string | null; afterKey: string | null }> = [];
+
+    emitter.on("connect", (e) => {
+      received.push({
+        event: "connect",
+        beforeKey: e.before.publicKey,
+        afterKey: e.after.publicKey,
+      });
+    });
+    emitter.on("accountSwitch", (e) => {
+      received.push({
+        event: "accountSwitch",
+        beforeKey: e.previousPublicKey,
+        afterKey: e.newPublicKey,
+      });
+    });
+    emitter.on("disconnect", (e) => {
+      received.push({
+        event: "disconnect",
+        beforeKey: e.before.publicKey,
+        afterKey: e.after.publicKey,
+      });
+    });
+
+    const disconnected = { connected: false, publicKey: null, walletType: null };
+    const connected1 = {
+      connected: true,
+      publicKey: ACCOUNT_1,
+      walletType: WalletType.FREIGHTER,
+    };
+    const connected2 = {
+      connected: true,
+      publicKey: ACCOUNT_2,
+      walletType: WalletType.FREIGHTER,
+    };
+
+    expect(emitter.emitStateTransition(disconnected, connected1)).toBe("connect");
+    expect(emitter.emitStateTransition(connected1, connected2)).toBe("accountSwitch");
+    expect(emitter.emitStateTransition(connected2, disconnected, "user_logout")).toBe(
+      "disconnect",
+    );
+
+    expect(received).toEqual([
+      { event: "connect", beforeKey: null, afterKey: ACCOUNT_1 },
+      { event: "accountSwitch", beforeKey: ACCOUNT_1, afterKey: ACCOUNT_2 },
+      { event: "disconnect", beforeKey: ACCOUNT_2, afterKey: null },
+    ]);
+  });
+
+  it("supports multiple listeners, once(), unsubscribe, and listenerCount", () => {
+    const emitter = new WalletEventEmitter();
+    const first = vi.fn();
+    const second = vi.fn();
+    const oneShot = vi.fn();
+
+    const unsubFirst = emitter.on("connect", first);
+    emitter.on("connect", second);
+    emitter.once("connect", oneShot);
+
+    expect(emitter.listenerCount("connect")).toBe(3);
+
+    const before = { connected: false, publicKey: null, walletType: null };
+    const after = { connected: true, publicKey: ACCOUNT_1, walletType: WalletType.XBULL };
+
+    emitter.emitConnect(before, after);
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(second).toHaveBeenCalledTimes(1);
+    expect(oneShot).toHaveBeenCalledTimes(1);
+    expect(emitter.listenerCount("connect")).toBe(2);
+
+    unsubFirst();
+    emitter.emitConnect(before, after);
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(second).toHaveBeenCalledTimes(2);
+    expect(oneShot).toHaveBeenCalledTimes(1);
+
+    emitter.removeAllListeners("connect");
+    expect(emitter.listenerCount("connect")).toBe(0);
+  });
+
+  it("isolates throwing listeners so other subscribers still receive events", () => {
+    const emitter = createWalletEventEmitter();
+    const goodListener = vi.fn();
+
+    emitter.on("disconnect", () => {
+      throw new Error("listener failure");
+    });
+    emitter.on("disconnect", goodListener);
+
+    emitter.emitDisconnect(
+      { connected: true, publicKey: ACCOUNT_1, walletType: WalletType.FREIGHTER },
+      { connected: false, publicKey: null, walletType: null },
+    );
+
+    expect(goodListener).toHaveBeenCalledTimes(1);
   });
 });

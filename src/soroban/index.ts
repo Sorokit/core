@@ -597,3 +597,40 @@ export type {
   UpgradeEvent,
   ContractUpgradeDetectionOptions,
 } from "./upgradeDetection";
+
+// ─── Storage key building (#1115) ─────────────────────────────────────────────
+export {
+  SorobanStorageKeyBuilder,
+  NestedVecKeyBuilder,
+  StorageKeyValidationError,
+  createStorageKeyBuilder,
+  buildStorageKey,
+  encodeKeySpec,
+} from "./storageKeyBuilder";
+export type {
+  StorageKeyScope,
+  StorageDurability,
+  StorageKeySegmentType,
+  StorageKeySegment,
+  NestedKeySpec,
+  BuiltStorageKey,
+  StorageKeySpec,
+} from "./storageKeyBuilder";
+
+// ─── Result parsing with type conversion & schema validation (#1114) ──────────
+export {
+  decodeResultScVal,
+  scValToJs,
+  validateSorobanResult,
+  parseSorobanResult,
+  safeParseSorobanResult,
+  SorobanResultParseError,
+} from "./resultParsing";
+export type {
+  SorobanXdrInput,
+  SorobanPrimitiveSchemaType,
+  SorobanResultSchema,
+  ResultValidationIssue,
+  SorobanResultParseOptions,
+  ParsedSorobanResult,
+} from "./resultParsing";

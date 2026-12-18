@@ -31,6 +31,19 @@ import {
   queryContractEvents,
 } from "../soroban/subscribeContractEvents";
 import { validateContractData } from "../soroban";
+import {
+  SorobanStorageKeyBuilder,
+  StorageKeyValidationError,
+  buildStorageKey,
+  createStorageKeyBuilder,
+} from "../soroban/storageKeyBuilder";
+import {
+  SorobanResultParseError,
+  parseSorobanResult,
+  safeParseSorobanResult,
+  scValToJs,
+  validateSorobanResult,
+} from "../soroban/resultParsing";
 import type { ContractAbi } from "../soroban/types";
 
 const {
@@ -3511,5 +3524,245 @@ describe("contract method visibility and authorization (#383)", () => {
       expect(result.error.message).toContain("expects 1 argument");
     }
     expect(mockSimulateTransaction).not.toHaveBeenCalled();
+  });
+});
+
+// ─── #1115 Soroban Storage Key Building ───────────────────────────────────────
+
+describe("SorobanStorageKeyBuilder (#1115)", () => {
+  const validContractId = StrKey.encodeContract(Buffer.alloc(32, 0x22));
+  const validAccountId = Keypair.random().publicKey();
+
+  it("builds contract-scoped persistent and temporary storage keys fluently", () => {
+    const persistent = SorobanStorageKeyBuilder.contract(validContractId)
+      .symbol("Balance")
+      .address(validAccountId)
+      .build();
+
+    expect(persistent.scope).toBe("contract");
+    expect(persistent.durability).toBe("persistent");
+    expect(persistent.contractId).toBe(validContractId);
+    expect(persistent.keyScVal.switch().name).toBe("scvVec");
+    expect(persistent.ledgerKey.switch().name).toBe("contractData");
+    expect(typeof persistent.xdrBase64).toBe("string");
+    expect(persistent.xdrBase64.length).toBeGreaterThan(0);
+
+    const decoded = xdr.LedgerKey.fromXDR(persistent.xdrBase64, "base64");
+    expect(decoded.contractData().durability().name).toBe("persistent");
+
+    const temporary = createStorageKeyBuilder("contract", validContractId, "temporary")
+      .symbol("Allowance")
+      .u32(42)
+      .build();
+    expect(temporary.durability).toBe("temporary");
+    expect(temporary.ledgerKey.contractData().durability().name).toBe("temporary");
+  });
+
+  it("builds instance-scoped storage keys", () => {
+    const instanceKey = SorobanStorageKeyBuilder.instance(validContractId).build();
+    expect(instanceKey.scope).toBe("instance");
+    expect(instanceKey.durability).toBe("persistent");
+    expect(instanceKey.keyScVal.switch().name).toBe("scvLedgerKeyContractInstance");
+    expect(instanceKey.ledgerKey.contractData().key().switch().name).toBe(
+      "scvLedgerKeyContractInstance",
+    );
+  });
+
+  it("builds account-scoped ledger keys and account-scoped contract keys", () => {
+    const accountLedgerKey = SorobanStorageKeyBuilder.account(validAccountId).build();
+    expect(accountLedgerKey.scope).toBe("account");
+    expect(accountLedgerKey.accountId).toBe(validAccountId);
+    expect(accountLedgerKey.ledgerKey.switch().name).toBe("account");
+
+    const accountContractKey = SorobanStorageKeyBuilder.account(validAccountId)
+      .forContract(validContractId, "persistent")
+      .symbol("Stake")
+      .build();
+    expect(accountContractKey.ledgerKey.switch().name).toBe("contractData");
+    expect(accountContractKey.keyScVal.switch().name).toBe("scvVec");
+  });
+
+  it("supports all Soroban key types and nested Vec/Map keys", () => {
+    const built = SorobanStorageKeyBuilder.contract(validContractId)
+      .symbol("Root")
+      .string("label")
+      .u32(7)
+      .i32(-3)
+      .u64(1000n)
+      .i64(-500n)
+      .u128(123456789012345678901234n)
+      .i128(-987654321098765432109n)
+      .bool(true)
+      .bytes(new Uint8Array([1, 2, 3, 4]))
+      .vec((sub) => sub.symbol("Inner").u32(99).vec((deep) => deep.string("leaf")))
+      .map([
+        [{ type: "symbol", value: "k1" }, { type: "u32", value: 1 }],
+        [{ type: "symbol", value: "k2" }, { type: "bool", value: false }],
+      ])
+      .build();
+
+    expect(built.segments).toHaveLength(12);
+    expect(built.keyScVal.switch().name).toBe("scvVec");
+    const rawBuf = SorobanStorageKeyBuilder.contract(validContractId)
+      .symbol("Only")
+      .toXdr("raw");
+    expect(Buffer.isBuffer(rawBuf)).toBe(true);
+  });
+
+  it("supports declarative buildStorageKey specification", () => {
+    const built = buildStorageKey({
+      scope: "contract",
+      contractId: validContractId,
+      durability: "persistent",
+      keys: [
+        { type: "symbol", value: "Pool" },
+        {
+          type: "vec",
+          value: [
+            { type: "address", value: validAccountId },
+            { type: "u64", value: "55" },
+          ],
+        },
+      ],
+    });
+    expect(built.keyScVal.switch().name).toBe("scvVec");
+    expect(built.segments).toHaveLength(2);
+  });
+
+  it("validates contract IDs, account IDs, symbols, integer bounds, and missing keys", () => {
+    expect(() => SorobanStorageKeyBuilder.contract("INVALID")).toThrow(
+      StorageKeyValidationError,
+    );
+    expect(() => SorobanStorageKeyBuilder.account("INVALID")).toThrow(
+      StorageKeyValidationError,
+    );
+    expect(() =>
+      SorobanStorageKeyBuilder.contract(validContractId).symbol(""),
+    ).toThrow(StorageKeyValidationError);
+    expect(() =>
+      SorobanStorageKeyBuilder.contract(validContractId).symbol("a".repeat(33)),
+    ).toThrow(StorageKeyValidationError);
+    expect(() =>
+      SorobanStorageKeyBuilder.contract(validContractId).u32(-1),
+    ).toThrow(StorageKeyValidationError);
+    expect(() =>
+      SorobanStorageKeyBuilder.contract(validContractId).i128("not-a-number"),
+    ).toThrow(StorageKeyValidationError);
+    expect(() =>
+      SorobanStorageKeyBuilder.contract(validContractId).build(),
+    ).toThrow(StorageKeyValidationError);
+  });
+});
+
+// ─── #1114 Soroban Result Parsing with Type Conversion ────────────────────────
+
+describe("Soroban resultParsing (#1114)", () => {
+  const sampleContractId = StrKey.encodeContract(Buffer.alloc(32, 0x33));
+  const sampleAccountId = Keypair.random().publicKey();
+
+  it("parses primitive ScVal types from xdr.ScVal and base64 XDR", () => {
+    expect(parseSorobanResult(xdr.ScVal.scvBool(true), "bool").value).toBe(true);
+    expect(parseSorobanResult(xdr.ScVal.scvU32(42), "u32").value).toBe(42);
+    expect(parseSorobanResult(xdr.ScVal.scvI32(-17), "i32").value).toBe(-17);
+    expect(
+      parseSorobanResult(xdr.ScVal.scvU64(xdr.Uint64.fromString("9007199254740993")), "u64").value,
+    ).toBe(9007199254740993n);
+    expect(
+      parseSorobanResult(xdr.ScVal.scvI64(xdr.Int64.fromString("-123456789")), "i64").value,
+    ).toBe(-123456789n);
+    expect(parseSorobanResult(xdr.ScVal.scvString("hello"), "string").value).toBe("hello");
+    expect(parseSorobanResult(xdr.ScVal.scvSymbol("transfer"), "symbol").value).toBe("transfer");
+    expect(parseSorobanResult(xdr.ScVal.scvVoid(), "void").value).toBeUndefined();
+
+    const bytesScVal = xdr.ScVal.scvBytes(Buffer.from([0xde, 0xad, 0xbe, 0xef]));
+    const parsedBytes = parseSorobanResult<Uint8Array>(bytesScVal.toXDR("base64"), "bytes");
+    expect(Array.from(parsedBytes.value)).toEqual([0xde, 0xad, 0xbe, 0xef]);
+
+    const contractAddrScVal = xdr.ScVal.scvAddress(
+      xdr.ScAddress.scAddressTypeContract(StrKey.decodeContract(sampleContractId)),
+    );
+    expect(parseSorobanResult(contractAddrScVal, "address").value).toBe(sampleContractId);
+
+    const accountAddrScVal = xdr.ScVal.scvAddress(
+      xdr.ScAddress.scAddressTypeAccount(
+        xdr.PublicKey.publicKeyTypeEd25519(StrKey.decodeEd25519PublicKey(sampleAccountId)),
+      ),
+    );
+    expect(parseSorobanResult(accountAddrScVal, "address").value).toBe(sampleAccountId);
+  });
+
+  it("parses nested Vec, Map, and Struct schemas accurately", () => {
+    const structScVal = xdr.ScVal.scvMap([
+      new xdr.ScMapEntry({
+        key: xdr.ScVal.scvSymbol("owner"),
+        val: xdr.ScVal.scvAddress(
+          xdr.ScAddress.scAddressTypeAccount(
+            xdr.PublicKey.publicKeyTypeEd25519(StrKey.decodeEd25519PublicKey(sampleAccountId)),
+          ),
+        ),
+      }),
+      new xdr.ScMapEntry({
+        key: xdr.ScVal.scvSymbol("amounts"),
+        val: xdr.ScVal.scvVec([
+          xdr.ScVal.scvU64(xdr.Uint64.fromString("100")),
+          xdr.ScVal.scvU64(xdr.Uint64.fromString("250")),
+        ]),
+      }),
+      new xdr.ScMapEntry({
+        key: xdr.ScVal.scvSymbol("active"),
+        val: xdr.ScVal.scvBool(true),
+      }),
+    ]);
+
+    const parsed = parseSorobanResult<{
+      owner: string;
+      amounts: bigint[];
+      active: boolean;
+    }>(structScVal.toXDR("base64"), {
+      kind: "struct",
+      fields: {
+        owner: "address",
+        amounts: { kind: "vec", element: "u64" },
+        active: "bool",
+      },
+    });
+
+    expect(parsed.value.owner).toBe(sampleAccountId);
+    expect(parsed.value.amounts).toEqual([100n, 250n]);
+    expect(parsed.value.active).toBe(true);
+    expect(parsed.scValType).toBe("map");
+  });
+
+  it("supports bigintAsString and mapsAsJsMap conversion options", () => {
+    const mapScVal = xdr.ScVal.scvMap([
+      new xdr.ScMapEntry({
+        key: xdr.ScVal.scvSymbol("total"),
+        val: xdr.ScVal.scvU64(xdr.Uint64.fromString("999")),
+      }),
+    ]);
+
+    const asMap = scValToJs(mapScVal, {
+      bigintAsString: true,
+      mapsAsJsMap: true,
+    }) as Map<unknown, unknown>;
+    expect(asMap instanceof Map).toBe(true);
+    expect(asMap.get("total")).toBe("999");
+  });
+
+  it("catches schema type mismatches and missing struct fields", () => {
+    const wrongType = validateSorobanResult(xdr.ScVal.scvString("not-a-number"), "u32");
+    expect(wrongType.valid).toBe(false);
+    expect(wrongType.issues[0]?.expected).toBe("u32");
+    expect(wrongType.issues[0]?.actual).toBe("string");
+
+    expect(() =>
+      parseSorobanResult(xdr.ScVal.scvVec([xdr.ScVal.scvU32(1), xdr.ScVal.scvString("bad")]), {
+        kind: "vec",
+        element: "u32",
+      }),
+    ).toThrow(SorobanResultParseError);
+
+    const safeErr = safeParseSorobanResult("not-valid-xdr!!!", "u32");
+    expect(safeErr.status).toBe("error");
   });
 });
