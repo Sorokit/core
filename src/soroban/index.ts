@@ -593,12 +593,36 @@ export type {
 export { createInvocationLogger } from "./invocationLogger";
 export type { InvocationLogger, InvocationLoggerOptions, InvocationLogEntry, InvocationStatus } from "./invocationLogger";
 
-// ─── Contract upgrade detection ───────────────────────────────────────────────
-export { detectContractUpgrade } from "./upgradeDetection";
+// ─── Contract upgrade detection (#1112) ───────────────────────────────────────
+export {
+  detectContractUpgrade,
+  ContractUpgradeMonitor,
+  monitorContractUpgrades,
+  getContractUpgradeHistory,
+  clearContractUpgradeHistory,
+} from "./upgradeDetection";
 export type {
   UpgradeEvent,
+  UpgradeTimelineEntry,
+  UpgradeEventCallback,
   ContractUpgradeDetectionOptions,
+  ContractUpgradeMonitorOptions,
 } from "./upgradeDetection";
+
+// ─── Soroban argument builder (#1113) ─────────────────────────────────────────
+export {
+  SorobanArgumentBuilder,
+  SorobanArgumentError,
+  createArgumentBuilder,
+  encodeSorobanArg,
+} from "./argumentBuilder";
+export type {
+  SorobanDataType,
+  SorobanTypedArg,
+  SorobanMapEntryInput,
+  SorobanStructInput,
+  BuiltSorobanArguments,
+} from "./argumentBuilder";
 export { getContractData, getContractStorage } from "./stateQueries";
 export type { ContractDurability } from "./stateQueries";
 export { parseABI, buildABI } from "./abiParser";

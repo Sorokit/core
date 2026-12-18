@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createSorokitClient } from "../client/createSorokitClient";
+import {
+  parseConfigString,
+  suggestNetworkFix,
+  validateConfigResult,
+  validateSorokitConfig,
+} from "../client/configValidation";
 import { SorokitErrorCode, err, ok } from "../shared/response";
 import { WalletType } from "../wallet/types";
 import type { WalletAdapter } from "../wallet/types";
@@ -806,6 +812,110 @@ describe("createSorokitClient", () => {
           publicKey: params.publicKey,
           method: params.method,
         }));
+      }
+    });
+  });
+
+  describe("Config Validation with Detailed Error Reporting (#1097)", () => {
+    it("reports all invalid fields with reasons and fix suggestions in one pass", () => {
+      const report = validateSorokitConfig({
+        network: "testnt",
+        horizonUrl: "horizon-testnet.stellar.org",
+        rpcUrl: "ftp://invalid.example",
+        maxTxPerSecond: -5,
+        logLevel: "debg",
+      });
+
+      expect(report.valid).toBe(false);
+      expect(report.errors.length).toBeGreaterThanOrEqual(5);
+
+      const networkErr = report.errors.find((e) => e.field === "network");
+      expect(networkErr?.suggestion).toContain("testnet");
+
+      const horizonErr = report.errors.find((e) => e.field === "horizonUrl");
+      expect(horizonErr?.suggestion).toContain("https://horizon-testnet.stellar.org");
+
+      const rpcErr = report.errors.find((e) => e.field === "rpcUrl");
+      expect(rpcErr?.reason).toContain("unsupported protocol");
+
+      const logErr = report.errors.find((e) => e.field === "logLevel");
+      expect(logErr?.suggestion).toContain("debug");
+
+      expect(report.summary).toContain("[network]");
+      expect(report.summary).toContain("[horizonUrl]");
+      expect(report.summary).toContain("Fix:");
+    });
+
+    it("suggests fixes for network typos and common aliases", () => {
+      expect(suggestNetworkFix("testnt")).toBe("testnet");
+      expect(suggestNetworkFix("pubnet")).toBe("mainnet");
+      expect(suggestNetworkFix("main")).toBe("mainnet");
+      expect(suggestNetworkFix("futurnet")).toBe("futurenet");
+      expect(suggestNetworkFix("completely-unknown-net")).toBeUndefined();
+    });
+
+    it("surfaces detailed validation errors on createSorokitClient", () => {
+      const result = createSorokitClient({
+        network: "mainnt" as any,
+        horizonUrl: "not-a-url",
+      });
+
+      expect(result.status).toBe("error");
+      if (result.status === "error") {
+        expect(result.error.code).toBe(SorokitErrorCode.INVALID_NETWORK);
+        expect(result.error.message).toContain("mainnet");
+        expect(result.error.message).toContain("horizonUrl");
+      }
+    });
+
+    it("parses and validates JSON config strings", () => {
+      const valid = parseConfigString(
+        JSON.stringify({
+          network: "testnet",
+          horizonUrl: "https://horizon-testnet.stellar.org",
+          logLevel: "info",
+        }),
+        "json",
+      );
+      expect(valid.status).toBe("ok");
+      if (valid.status === "ok") {
+        expect(valid.data.network).toBe("testnet");
+        expect(valid.data.logLevel).toBe("info");
+      }
+
+      const invalidJson = parseConfigString("{ invalid json", "json");
+      expect(invalidJson.status).toBe("error");
+    });
+
+    it("parses and validates TOML config strings with snake_case normalization", () => {
+      const toml = `
+network = "mainnet"
+horizon_url = "https://horizon.stellar.org"
+rpc_url = "https://mainnet.stellar.validationcloud.io/v1/soroban/rpc"
+log_level = "warn"
+max_tx_per_second = 10
+
+[soroban_poll]
+max_attempts = 15
+interval_ms = 1000
+`;
+      const result = parseConfigString(toml, "toml");
+      expect(result.status).toBe("ok");
+      if (result.status === "ok") {
+        expect(result.data.network).toBe("mainnet");
+        expect(result.data.horizonUrl).toBe("https://horizon.stellar.org");
+        expect(result.data.logLevel).toBe("warn");
+        expect(result.data.maxTxPerSecond).toBe(10);
+        expect(result.data.sorobanPoll?.maxAttempts).toBe(15);
+      }
+    });
+
+    it("returns structured error result from validateConfigResult", () => {
+      const invalid = validateConfigResult({ network: "testnet", timeoutMs: -1 });
+      expect(invalid.status).toBe("error");
+      if (invalid.status === "error") {
+        expect(invalid.error.code).toBe(SorokitErrorCode.INVALID_CONFIG);
+        expect(invalid.error.message).toContain("timeoutMs");
       }
     });
   });

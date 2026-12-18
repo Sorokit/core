@@ -809,3 +809,33 @@ export type { WaitForTransactionOptions } from "./polling";
 
 // ─── Transaction sponsorship builder (#974) ───────────────────────────────────
 export { sponsorTransaction, sponsorOperation } from "./sponsorshipBuilder";
+
+// ─── Webhook delivery tracking & analytics (#1096) ───────────────────────────
+export {
+  InMemoryWebhookDeliveryStorage,
+  WebhookDeliveryTracker,
+  createWebhookDeliveryTracker,
+  trackWebhookDelivery,
+  updateWebhookDelivery,
+  getWebhookDelivery,
+  queryWebhookDeliveries,
+  getWebhookDeliveryAnalytics,
+  replayWebhookDelivery,
+  replayFailedWebhooks,
+  clearWebhookDeliveryHistory,
+} from "./webhookTracking";
+export type {
+  WebhookDeliveryStatus,
+  WebhookDeliveryRecord,
+  RecordWebhookDeliveryInput,
+  UpdateWebhookDeliveryInput,
+  WebhookDeliveryQuery,
+  WebhookFailureReasonStat,
+  WebhookBreakdownStat,
+  WebhookDeliveryAnalytics,
+  WebhookDeliveryStorage,
+  WebhookReplayResult,
+  WebhookReplaySender,
+  WebhookReplayOptions,
+  WebhookDeliveryTrackerOptions,
+} from "./webhookTracking";

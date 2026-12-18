@@ -211,6 +211,7 @@ import { ok, err, SorokitErrorCode } from "../shared/response";
 import type { SorokitResult } from "../shared/response";
 import type { LogLevel, SorokitLogger } from "../shared/logger";
 import { checkStellarSdkVersionCompatibility } from "./sdkVersionCompatibility";
+import { validateSorokitConfig } from "./configValidation";
 import { wrapCache } from "../shared/cache";
 import type { MainnetSafetyOptions } from "../shared/mainnetSafety";
 import type { SorokitCache } from "../shared/cache";
@@ -1125,218 +1126,20 @@ function isValidUrlString(urlStr: string): boolean {
 export function validateClientConfig(
   config: SorokitClientConfig,
 ): SorokitResult<void> {
-  if (!config || typeof config !== "object") {
-    return err(
-      SorokitErrorCode.INVALID_CONFIG,
-      "Configuration must be an object",
-    );
+  const report = validateSorokitConfig(config);
+  if (report.valid) {
+    return ok(undefined);
   }
 
-  const validNetworks = ["mainnet", "testnet", "futurenet"];
-  if (!config.network) {
-    return err(
-      SorokitErrorCode.INVALID_NETWORK,
-      "Missing required config: network. Must be one of: mainnet, testnet, futurenet",
-    );
-  }
-  if (!validNetworks.includes(config.network)) {
-    return err(
-      SorokitErrorCode.INVALID_NETWORK,
-      `Invalid network type: ${String(config.network)}. Must be one of: mainnet, testnet, futurenet`,
-    );
-  }
+  const firstField = report.errors[0]?.field;
+  const code =
+    firstField === "network"
+      ? SorokitErrorCode.INVALID_NETWORK
+      : firstField?.startsWith("sorobanPoll")
+        ? SorokitErrorCode.CONTRACT_INVOKE_FAILED
+        : SorokitErrorCode.INVALID_CONFIG;
 
-  if (config.horizonUrl !== undefined) {
-    if (
-      typeof config.horizonUrl !== "string" ||
-      !isValidUrlString(config.horizonUrl)
-    ) {
-      return err(
-        SorokitErrorCode.INVALID_CONFIG,
-        `Invalid horizonUrl: ${String(config.horizonUrl)}`,
-      );
-    }
-  }
-
-  if (config.rpcUrl !== undefined) {
-    if (typeof config.rpcUrl !== "string" || !isValidUrlString(config.rpcUrl)) {
-      return err(
-        SorokitErrorCode.INVALID_CONFIG,
-        `Invalid rpcUrl: ${String(config.rpcUrl)}`,
-      );
-    }
-  }
-
-  if (config.networkPassphrase !== undefined) {
-    if (
-      typeof config.networkPassphrase !== "string" ||
-      config.networkPassphrase.trim().length === 0
-    ) {
-      return err(
-        SorokitErrorCode.INVALID_CONFIG,
-        `Invalid networkPassphrase: ${String(config.networkPassphrase)}`,
-      );
-    }
-  }
-
-  for (const [name, endpoints] of [
-    ["horizonEndpoints", config.horizonEndpoints],
-    ["rpcEndpoints", config.rpcEndpoints],
-  ] as const) {
-    const endpointResult = validateEndpointList(endpoints);
-    if (endpointResult.status === "error") {
-      return err(
-        SorokitErrorCode.INVALID_CONFIG,
-        `${name}: ${endpointResult.error.message}`,
-      );
-    }
-  }
-
-  if (config.cache !== undefined && config.cache !== null) {
-    const c = config.cache as any;
-    if (
-      typeof c !== "object" ||
-      typeof c.get !== "function" ||
-      typeof c.set !== "function" ||
-      (typeof c.invalidate !== "function" && typeof c.delete !== "function")
-    ) {
-      return err(
-        SorokitErrorCode.INVALID_CONFIG,
-        "Cache interface must implement get, set, and invalidate/delete methods",
-      );
-    }
-  }
-
-  if (config.logger !== undefined && config.logger !== null) {
-    const l = config.logger as any;
-    if (
-      typeof l !== "object" ||
-      typeof l.debug !== "function" ||
-      typeof l.info !== "function" ||
-      typeof l.warn !== "function" ||
-      typeof l.error !== "function"
-    ) {
-      return err(
-        SorokitErrorCode.INVALID_CONFIG,
-        "Logger interface must implement debug, info, warn, and error methods",
-      );
-    }
-  }
-
-  if (config.errorHandler !== undefined && config.errorHandler !== null) {
-    if (typeof config.errorHandler !== "function") {
-      return err(
-        SorokitErrorCode.INVALID_CONFIG,
-        "ErrorHandler must be a function",
-      );
-    }
-  }
-
-  if (
-    config.errorCodeTransformer !== undefined &&
-    config.errorCodeTransformer !== null
-  ) {
-    if (typeof config.errorCodeTransformer !== "function") {
-      return err(
-        SorokitErrorCode.INVALID_CONFIG,
-        "ErrorCodeTransformer must be a function",
-      );
-    }
-  }
-
-  if (config.maxTxPerSecond !== undefined) {
-    if (
-      typeof config.maxTxPerSecond !== "number" ||
-      isNaN(config.maxTxPerSecond) ||
-      config.maxTxPerSecond <= 0
-    ) {
-      return err(
-        SorokitErrorCode.INVALID_CONFIG,
-        "maxTxPerSecond must be a positive number",
-      );
-    }
-  }
-
-  if (config.logLevel !== undefined) {
-    const validLogLevels = ["off", "debug", "info", "warn", "error"];
-    if (!validLogLevels.includes(config.logLevel as string)) {
-      return err(
-        SorokitErrorCode.INVALID_CONFIG,
-        `Invalid logLevel: ${String(config.logLevel)}`,
-      );
-    }
-  }
-
-  if (config.trustedIssuers !== undefined && config.trustedIssuers !== null) {
-    if (!Array.isArray(config.trustedIssuers)) {
-      return err(
-        SorokitErrorCode.INVALID_CONFIG,
-        "trustedIssuers must be an array of public keys",
-      );
-    }
-  }
-
-  if (
-    config.sorobanPoll?.maxAttempts !== undefined &&
-    (!Number.isInteger(config.sorobanPoll.maxAttempts) ||
-      config.sorobanPoll.maxAttempts <= 0)
-  ) {
-    return err(
-      SorokitErrorCode.CONTRACT_INVOKE_FAILED,
-      "sorobanPoll.maxAttempts must be a positive integer.",
-    );
-  }
-  if (
-    config.sorobanPoll?.intervalMs !== undefined &&
-    (!Number.isFinite(config.sorobanPoll.intervalMs) ||
-      config.sorobanPoll.intervalMs < 0)
-  ) {
-    return err(
-      SorokitErrorCode.CONTRACT_INVOKE_FAILED,
-      "sorobanPoll.intervalMs must be a non-negative number.",
-    );
-  }
-
-  if (config.timeoutMs !== undefined && config.timeoutMs !== null) {
-    if (
-      typeof config.timeoutMs !== "number" ||
-      isNaN(config.timeoutMs) ||
-      config.timeoutMs < 0
-    ) {
-      return err(
-        SorokitErrorCode.INVALID_CONFIG,
-        "timeoutMs must be a non-negative number",
-      );
-    }
-  }
-
-  if (
-    config.deviceTrustThreshold !== undefined &&
-    (typeof config.deviceTrustThreshold !== "number" ||
-      !Number.isFinite(config.deviceTrustThreshold) ||
-      config.deviceTrustThreshold < 0 ||
-      config.deviceTrustThreshold > 100)
-  ) {
-    return err(
-      SorokitErrorCode.INVALID_CONFIG,
-      "deviceTrustThreshold must be a number between 0 and 100",
-    );
-  }
-
-  if (config.defaultTimeoutMs !== undefined) {
-    if (
-      typeof config.defaultTimeoutMs !== "number" ||
-      isNaN(config.defaultTimeoutMs) ||
-      config.defaultTimeoutMs < 0
-    ) {
-      return err(
-        SorokitErrorCode.INVALID_CONFIG,
-        "defaultTimeoutMs must be a non-negative number",
-      );
-    }
-  }
-
-  return ok(undefined);
+  return err(code, report.summary, { errors: report.errors });
 }
 
 /**

@@ -2337,3 +2337,79 @@ export type {
   OperationDiff as TransactionDiffItem,
   TransactionSummary,
 } from "./utilities/transactionComparator";
+
+// ─── Webhook Delivery Tracking & Analytics (#1096) ───────────────────────────
+export {
+  InMemoryWebhookDeliveryStorage,
+  WebhookDeliveryTracker,
+  createWebhookDeliveryTracker,
+  trackWebhookDelivery,
+  updateWebhookDelivery,
+  getWebhookDelivery,
+  queryWebhookDeliveries,
+  getWebhookDeliveryAnalytics,
+  replayWebhookDelivery,
+  replayFailedWebhooks,
+  clearWebhookDeliveryHistory,
+} from "./transaction/webhookTracking";
+export type {
+  WebhookDeliveryStatus,
+  WebhookDeliveryRecord,
+  RecordWebhookDeliveryInput,
+  UpdateWebhookDeliveryInput,
+  WebhookDeliveryQuery,
+  WebhookFailureReasonStat,
+  WebhookBreakdownStat,
+  WebhookDeliveryAnalytics,
+  WebhookDeliveryStorage,
+  WebhookReplayResult,
+  WebhookReplaySender,
+  WebhookReplayOptions,
+  WebhookDeliveryTrackerOptions,
+} from "./transaction/webhookTracking";
+
+// ─── Config Validation & File Parsing (#1097) ────────────────────────────────
+export {
+  validateSorokitConfig,
+  validateConfigResult,
+  formatConfigValidationErrors,
+  suggestNetworkFix,
+  parseConfigString,
+  parseConfigFile,
+  VALID_NETWORKS,
+  VALID_LOG_LEVELS,
+} from "./client/configValidation";
+export type {
+  ConfigFileFormat,
+  ConfigValidationError,
+  ConfigValidationReport,
+} from "./client/configValidation";
+
+// ─── Soroban Argument Builder (#1113) & Contract Upgrade Detection (#1112) ───
+export {
+  SorobanArgumentBuilder,
+  SorobanArgumentError,
+  createArgumentBuilder,
+  encodeSorobanArg,
+} from "./soroban/argumentBuilder";
+export type {
+  SorobanDataType,
+  SorobanTypedArg,
+  SorobanMapEntryInput,
+  SorobanStructInput,
+  BuiltSorobanArguments,
+} from "./soroban/argumentBuilder";
+export {
+  detectContractUpgrade,
+  ContractUpgradeMonitor,
+  monitorContractUpgrades,
+  getContractUpgradeHistory,
+  clearContractUpgradeHistory,
+} from "./soroban/upgradeDetection";
+export type {
+  UpgradeEvent,
+  UpgradeTimelineEntry,
+  UpgradeEventCallback,
+  ContractUpgradeDetectionOptions,
+  ContractUpgradeMonitorOptions,
+} from "./soroban/upgradeDetection";

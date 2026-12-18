@@ -31,6 +31,19 @@ import {
   queryContractEvents,
 } from "../soroban/subscribeContractEvents";
 import { validateContractData } from "../soroban";
+import {
+  SorobanArgumentBuilder,
+  SorobanArgumentError,
+  createArgumentBuilder,
+  encodeSorobanArg,
+} from "../soroban/argumentBuilder";
+import {
+  ContractUpgradeMonitor,
+  clearContractUpgradeHistory,
+  detectContractUpgrade,
+  getContractUpgradeHistory,
+  monitorContractUpgrades,
+} from "../soroban/upgradeDetection";
 import type { ContractAbi } from "../soroban/types";
 
 const {
@@ -3639,5 +3652,176 @@ describe("contract method visibility and authorization (#383)", () => {
       expect(result.error.message).toContain("Expected 1 argument");
     }
     expect(mockSimulateTransaction).not.toHaveBeenCalled();
+  });
+});
+
+describe("Soroban Argument Builder (#1113)", () => {
+  it("builds primitive, I256, U256, Address, Vec, Map, and Struct arguments via chaining", () => {
+    const accountKey = Keypair.random().publicKey();
+    const contractAddr = StrKey.encodeContract(Buffer.alloc(32, 7));
+
+    const builder = createArgumentBuilder()
+      .bool(true)
+      .void()
+      .u32(42)
+      .i32(-7)
+      .u64(1000n)
+      .i64(-500n)
+      .u128(10n ** 30n)
+      .i128(-(10n ** 30n))
+      .u256(10n ** 60n)
+      .i256(-(10n ** 60n))
+      .string("hello")
+      .symbol("transfer")
+      .bytes(new Uint8Array([1, 2, 3]))
+      .address(accountKey)
+      .address(contractAddr)
+      .vec((v) => v.u32(1).u32(2))
+      .map([
+        {
+          key: { type: "symbol", value: "k1" },
+          value: { type: "u64", value: 99n },
+        },
+      ])
+      .struct({
+        recipient: { type: "address", value: accountKey },
+        amount: { type: "u256", value: 500n },
+      });
+
+    expect(builder).toBeInstanceOf(SorobanArgumentBuilder);
+    const args = builder.build();
+    expect(args).toHaveLength(18);
+    expect(args[0]?.switch()).toBe(xdr.ScValType.scvBool());
+    expect(args[8]?.switch()).toBe(xdr.ScValType.scvU256());
+    expect(args[9]?.switch()).toBe(xdr.ScValType.scvI256());
+    expect(args[15]?.switch()).toBe(xdr.ScValType.scvVec());
+    expect(args[16]?.switch()).toBe(xdr.ScValType.scvMap());
+    expect(args[17]?.switch()).toBe(xdr.ScValType.scvMap());
+
+    // Struct keys are sorted lexicographically ("amount" before "recipient")
+    const structMap = args[17]?.map();
+    expect(structMap?.[0]?.key().sym().toString()).toBe("amount");
+    expect(structMap?.[1]?.key().sym().toString()).toBe("recipient");
+
+    // Automatic XDR generation
+    const builtResult = builder.buildResult();
+    expect(builtResult.status).toBe("ok");
+    if (builtResult.status === "ok") {
+      expect(builtResult.data.count).toBe(18);
+      expect(builtResult.data.xdrBase64).toHaveLength(18);
+      expect(typeof builtResult.data.xdrBase64[0]).toBe("string");
+    }
+  });
+
+  it("throws clear SorobanArgumentError on type mismatches and out-of-range values", () => {
+    expect(() => createArgumentBuilder().u32(-1)).toThrow(SorobanArgumentError);
+    expect(() => createArgumentBuilder().u256(-1n)).toThrow(/out of range/);
+    expect(() => createArgumentBuilder().i256("not-a-number")).toThrow(
+      SorobanArgumentError,
+    );
+    expect(() => createArgumentBuilder().symbol("bad-symbol!")).toThrow(
+      SorobanArgumentError,
+    );
+    expect(() => createArgumentBuilder().address("NOT_A_VALID_KEY")).toThrow(
+      SorobanArgumentError,
+    );
+    expect(() => encodeSorobanArg("bool", "true")).toThrow(/expected boolean/);
+  });
+});
+
+describe("Soroban Contract Upgrade Detection (#1112)", () => {
+  beforeEach(() => {
+    clearContractUpgradeHistory();
+  });
+
+  it("detects new WASM hash on polling, extracts version info, fires callbacks, and tracks timeline", async () => {
+    const cid = StrKey.encodeContract(Buffer.alloc(32, 9));
+    const wasmV1 = new Uint8Array([1, 2, 3, 4]);
+    const wasmV2 = new Uint8Array([5, 6, 7, 8]);
+    let currentWasm = wasmV1;
+
+    const onUpgrade = vi.fn();
+    const monitor = monitorContractUpgrades("https://soroban-testnet.stellar.org", cid, {
+      pollIntervalMs: 50,
+      fetchWasm: async () => ({ status: "ok", data: currentWasm, error: null }),
+      extractVersion: (bytes) => (bytes === wasmV1 ? "1.0.0" : "2.0.0"),
+      onUpgrade,
+    });
+
+    expect(monitor).toBeInstanceOf(ContractUpgradeMonitor);
+
+    // Initial observation: records baseline without firing upgrade callback
+    const first = await monitor.checkNow();
+    expect(first.status).toBe("ok");
+    if (first.status === "ok") {
+      expect(first.data.upgraded).toBe(false);
+      expect(first.data.currentVersion).toBe("1.0.0");
+      expect(first.data.previousCodeHash).toBeNull();
+    }
+    expect(onUpgrade).not.toHaveBeenCalled();
+
+    // Unchanged WASM: no upgrade event
+    const unchanged = await monitor.checkNow();
+    expect(unchanged.status).toBe("ok");
+    if (unchanged.status === "ok") {
+      expect(unchanged.data.upgraded).toBe(false);
+    }
+    expect(onUpgrade).not.toHaveBeenCalled();
+
+    // Upgrade WASM to v2.0.0
+    currentWasm = wasmV2;
+    const upgraded = await monitor.checkNow();
+    expect(upgraded.status).toBe("ok");
+    if (upgraded.status === "ok") {
+      expect(upgraded.data.upgraded).toBe(true);
+      expect(upgraded.data.previousVersion).toBe("1.0.0");
+      expect(upgraded.data.currentVersion).toBe("2.0.0");
+      expect(upgraded.data.previousCodeHash).not.toBe(upgraded.data.currentCodeHash);
+    }
+    expect(onUpgrade).toHaveBeenCalledTimes(1);
+
+    // Verify timeline and history tracking
+    const timeline = monitor.getTimeline();
+    expect(timeline).toHaveLength(2);
+    expect(timeline[0]?.version).toBe("1.0.0");
+    expect(timeline[0]?.isUpgrade).toBe(false);
+    expect(timeline[1]?.version).toBe("2.0.0");
+    expect(timeline[1]?.isUpgrade).toBe(true);
+    expect(getContractUpgradeHistory(cid)).toHaveLength(2);
+
+    monitor.stop();
+    expect(monitor.isRunning()).toBe(false);
+  });
+
+  it("tracks upgrade history via detectContractUpgrade with custom fetcher", async () => {
+    const cid = StrKey.encodeContract(Buffer.alloc(32, 11));
+    let step = 0;
+    const fetchWasm = async () => ({
+      status: "ok" as const,
+      data: step === 0 ? new Uint8Array([10]) : new Uint8Array([20]),
+      error: null,
+    });
+
+    const r1 = await detectContractUpgrade("https://rpc.example", cid, {
+      fetchWasm,
+      extractVersion: () => "1.0.0",
+    });
+    expect(r1.status).toBe("ok");
+
+    step = 1;
+    const onUpgrade = vi.fn();
+    const r2 = await detectContractUpgrade("https://rpc.example", cid, {
+      fetchWasm,
+      extractVersion: () => "1.1.0",
+      onUpgrade,
+    });
+    expect(r2.status).toBe("ok");
+    if (r2.status === "ok") {
+      expect(r2.data.upgraded).toBe(true);
+      expect(r2.data.previousVersion).toBe("1.0.0");
+      expect(r2.data.currentVersion).toBe("1.1.0");
+    }
+    expect(onUpgrade).toHaveBeenCalledTimes(1);
+    expect(getContractUpgradeHistory(cid)).toHaveLength(2);
   });
 });
