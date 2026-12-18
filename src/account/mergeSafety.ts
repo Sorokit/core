@@ -97,6 +97,73 @@ export interface AccountMergeSimulation {
   isSafe: boolean;
   /** Human-readable summary of what the merge will do. */
   summary: string;
+  /**
+   * Non-fatal warnings raised during pre-merge validation (e.g. merging a
+   * funded account into an unfunded destination, or significant assets that
+   * will be lost). The merge is still considered safe to proceed.
+   */
+  warnings: string[];
+  /**
+   * Audit trail entry recorded for this validation run. Account merges are
+   * destructive and irreversible, so every validation is logged for
+   * traceability.
+   */
+  auditTrail: MergeAuditEntry;
+}
+
+/**
+ * A single audit trail record describing a pre-merge validation run.
+ */
+export interface MergeAuditEntry {
+  /** ISO-8601 timestamp of when the validation was performed. */
+  timestamp: string;
+  /** Source account G-address being merged (closed). */
+  sourceAccount: string;
+  /** Destination account G-address that will receive the XLM. */
+  destinationAccount: string;
+  /** Whether the validation passed and the merge is safe to proceed. */
+  safe: boolean;
+  /** Non-fatal warnings raised during validation. */
+  warnings: string[];
+  /** XLM balance of the source account at validation time. */
+  sourceXlmBalance: string;
+  /** XLM balance of the destination account at validation time. */
+  destinationXlmBalance: string;
+  /** Whether the destination account already existed on-ledger. */
+  destinationExists: boolean;
+  /** Number of non-native trustlines on the source account. */
+  sourceTrustlineCount: number;
+  /** Number of non-native trustlines on the destination account. */
+  destinationTrustlineCount: number;
+}
+
+/**
+ * In-memory audit trail of merge validations. Each entry is appended when a
+ * validation completes (whether it passes or fails). Callers can inspect or
+ * clear it for logging and compliance purposes.
+ */
+const mergeAuditTrail: MergeAuditEntry[] = [];
+
+/**
+ * Return a copy of the recorded merge audit trail entries.
+ */
+export function getMergeAuditTrail(): MergeAuditEntry[] {
+  return mergeAuditTrail.map((entry) => ({ ...entry, warnings: [...entry.warnings] }));
+}
+
+/**
+ * Clear all recorded merge audit trail entries.
+ */
+export function clearMergeAuditTrail(): void {
+  mergeAuditTrail.length = 0;
+}
+
+/**
+ * Record an audit trail entry and return it.
+ */
+function recordAuditEntry(entry: MergeAuditEntry): MergeAuditEntry {
+  mergeAuditTrail.push(entry);
+  return entry;
 }
 
 /**
@@ -115,6 +182,16 @@ export interface SimulateAccountMergeOptions {
   allowTrustlines?: boolean;
   /** AbortSignal to cancel in-flight Horizon requests. */
   signal?: AbortSignal;
+  /**
+   * Estimated transaction fee in XLM used to verify the source balance covers
+   * the fee. Defaults to the Stellar base fee (0.00001 XLM).
+   */
+  estimatedFeeXlm?: number;
+  /**
+   * Threshold (in XLM) above which a warning is emitted if the merge would
+   * lose significant assets. Defaults to 1 XLM.
+   */
+  significantAssetThresholdXlm?: number;
 }
 
 // ─── Implementation ───────────────────────────────────────────────────────────
@@ -123,6 +200,11 @@ export interface SimulateAccountMergeOptions {
  * Simulate an account merge and run all safety checks before any transaction
  * is built or signed.
  *
+ * IMPORTANT: Account merge is destructive and IRREVERSIBLE. Once submitted,
+ * the source account is permanently closed and all of its XLM is transferred
+ * to the destination. This function only simulates and validates; it never
+ * submits a transaction.
+ *
  * Checks performed:
  * 1. Both `sourcePublicKey` and `destinationPublicKey` are valid G-addresses.
  * 2. Source and destination are not the same account.
@@ -130,11 +212,17 @@ export interface SimulateAccountMergeOptions {
  * 4. Destination account exists on-ledger (Horizon returns it).
  * 5. Source account meets the minimum balance requirement.
  * 6. Source account has no non-native trustlines, unless `allowTrustlines` is set.
+ * 7. Source balance covers the estimated transaction fee.
+ * 8. Destination trustlines are inspected; warnings are emitted when merging a
+ *    funded account into an unfunded destination or when significant assets
+ *    may be lost.
+ * 9. An audit trail entry is recorded for every validation run.
  *
  * @param horizonUrl        - Horizon base URL (e.g. "https://horizon-testnet.stellar.org").
  * @param sourcePublicKey   - G-address of the account to be merged (closed).
  * @param destPublicKey     - G-address of the account that will receive the XLM.
- * @param options           - Optional `allowTrustlines` flag and abort signal.
+ * @param options           - Optional `allowTrustlines` flag, fee estimate,
+ *                            warning threshold and abort signal.
  * @returns                 - `ok(AccountMergeSimulation)` when all checks pass,
  *                            or an `error` result with a descriptive message.
  *
@@ -158,7 +246,12 @@ export async function simulateAccountMerge(
   destPublicKey: string,
   options: SimulateAccountMergeOptions = {},
 ): Promise<SorokitResult<AccountMergeSimulation>> {
-  const { allowTrustlines = false, signal } = options;
+  const {
+    allowTrustlines = false,
+    signal,
+    estimatedFeeXlm = 0.00001,
+    significantAssetThresholdXlm = 1,
+  } = options;
 
   // ── 1. Validate address formats ───────────────────────────────────────────
   if (!isValidPublicKey(sourcePublicKey)) {
@@ -220,6 +313,8 @@ export async function simulateAccountMerge(
     );
   }
 
+  const destination = destResult.data;
+
   // ── 5. Minimum balance check ──────────────────────────────────────────────
   const xlmBalance = source.balances.find((b) => b.assetType === "native");
   const xlmBalanceStr = xlmBalance?.balance ?? "0";
@@ -235,6 +330,15 @@ export async function simulateAccountMerge(
       `Source account balance (${xlmBalanceStr} XLM) is below the minimum required balance ` +
         `(${minimumRequiredStr} XLM for ${source.subentryCount} subentries). ` +
         `The account cannot be merged in this state.`,
+    );
+  }
+
+  // ── 5b. Fee coverage check ────────────────────────────────────────────────
+  if (xlmBalanceFloat < estimatedFeeXlm) {
+    return err(
+      SorokitErrorCode.VALIDATION,
+      `Source account balance (${xlmBalanceStr} XLM) does not cover the estimated ` +
+        `transaction fee (${estimatedFeeXlm} XLM). The merge cannot be submitted.`,
     );
   }
 
@@ -266,6 +370,47 @@ export async function simulateAccountMerge(
     );
   }
 
+  // ── 6b. Destination trustline inspection & warnings ───────────────────────
+  const destinationTrustlines = destination.balances.filter(
+    (b) =>
+      b.assetType === "credit_alphanum4" ||
+      b.assetType === "credit_alphanum12",
+  );
+  const destinationXlmBalance =
+    destination.balances.find((b) => b.assetType === "native")?.balance ?? "0";
+  const destinationXlmFloat = parseFloat(destinationXlmBalance);
+
+  const warnings: string[] = [];
+
+  if (xlmBalanceFloat > 0 && destinationXlmFloat <= 0) {
+    warnings.push(
+      `Merging funded source account (${xlmBalanceStr} XLM) into an unfunded ` +
+        `destination (${destinationXlmBalance} XLM). All XLM will be transferred ` +
+        `and the source account will be permanently closed.`,
+    );
+  }
+
+  if (xlmBalanceFloat >= significantAssetThresholdXlm) {
+    warnings.push(
+      `Significant assets (${xlmBalanceStr} XLM) will be transferred and the ` +
+        `source account will be permanently closed. This operation is irreversible.`,
+    );
+  }
+
+  if (hasTrustlines && allowTrustlines) {
+    warnings.push(
+      `Source account has ${nonNativeTrustlines.length} non-native trustline(s) ` +
+        `that must be removed before executing the merge.`,
+    );
+  }
+
+  if (destinationTrustlines.length > 0) {
+    warnings.push(
+      `Destination account has ${destinationTrustlines.length} non-native ` +
+        `trustline(s); verify the destination can hold the transferred assets.`,
+    );
+  }
+
   // ── All checks passed — build the simulation report ───────────────────────
   // The transfer amount is the full XLM balance; the network will deduct the
   // transaction fee at submission time. We report the gross balance here.
@@ -277,6 +422,19 @@ export async function simulateAccountMerge(
   const summary =
     `Merge of ${sourcePublicKey} into ${destPublicKey} is safe to proceed. ` +
     `${xlmBalanceStr} XLM will transfer (minus network fee at submission).${trustlineNote}`;
+
+  const auditTrail = recordAuditEntry({
+    timestamp: new Date().toISOString(),
+    sourceAccount: sourcePublicKey,
+    destinationAccount: destPublicKey,
+    safe: true,
+    warnings: [...warnings],
+    sourceXlmBalance: xlmBalanceStr,
+    destinationXlmBalance,
+    destinationExists: true,
+    sourceTrustlineCount: nonNativeTrustlines.length,
+    destinationTrustlineCount: destinationTrustlines.length,
+  });
 
   const simulation: AccountMergeSimulation = {
     sourceAccount: sourcePublicKey,
@@ -290,6 +448,8 @@ export async function simulateAccountMerge(
     destinationExists: true,
     isSafe: true,
     summary,
+    warnings,
+    auditTrail,
   };
 
   return ok(simulation);

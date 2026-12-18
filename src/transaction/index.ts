@@ -241,6 +241,7 @@ export {
   exportTransactionHistory,
   formatTransactionsToCsv,
   formatTransactionsToJson,
+  formatTransactionsToPdf,
 } from "./exportTransactionHistory";
 export {
   validateTransaction,
@@ -395,6 +396,18 @@ export type {
   TransactionHistoryQuery,
   TransactionHistoryResult,
 } from "./queryTransactionHistory";
+export {
+  queryTransactionHistoryWithStats,
+  computeTransactionHistoryStats,
+} from "./queryHistory";
+export type {
+  TransactionHistoryFilter,
+  TransactionHistoryStats,
+  TransactionHistoryQueryOptions,
+  TransactionHistoryQueryResult,
+  TransactionHistoryExportFormat,
+  TransactionHistoryExportOptions,
+} from "./queryHistory";
 export type {
   CostBasisLot,
   CostBasisOptions,
@@ -814,3 +827,20 @@ export type { WaitForTransactionOptions } from "./polling";
 
 // ─── Transaction sponsorship builder (#974) ───────────────────────────────────
 export { sponsorTransaction, sponsorOperation } from "./sponsorshipBuilder";
+
+// ─── Account merge safety checks (#1089) ──────────────────────────────────────
+export {
+  validateAccountMerge,
+  validateMergeDestination,
+  verifyMergeBalance,
+  createMergeAuditTrail,
+} from "./mergeSafety";
+export type {
+  MergeSafetyCheck,
+  MergeSafetyWarning,
+  MergeSafetyWarningCode,
+  MergeSafetyValidationResult,
+  MergeAuditTrailEntry,
+  MergeAuditTrail,
+  ValidateAccountMergeOptions,
+} from "./mergeSafety";

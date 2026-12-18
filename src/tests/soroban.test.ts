@@ -650,6 +650,10 @@ describe("soroban contract event subscriptions", () => {
 });
 
 import { streamContractEvents } from "../soroban/subscribeContractEvents";
+import {
+  subscribeContractEvents as subscribeSorobanEvents,
+  type SorobanEventSubscription,
+} from "../soroban/eventSubscription";
 
 describe("streamContractEvents (#188)", () => {
   beforeEach(() => {
@@ -979,6 +983,183 @@ describe("queryContractEvents", () => {
     );
 
     expect(result).toEqual([]);
+  });
+});
+
+describe("soroban event subscription filtering and replay (#1094)", () => {
+  beforeEach(() => {
+    vi.useRealTimers();
+  });
+
+  function makeRpcEvent(id: string, topics: xdr.ScVal[], value?: xdr.ScVal) {
+    return {
+      id,
+      type: "contract",
+      ledger: 100,
+      ledgerClosedAt: "2024-01-01T00:00:00Z",
+      contractId: "C123",
+      pagingToken: `token-${id}`,
+      inSuccessfulContractCall: true,
+      topic: topics,
+      value: value ?? xdr.ScVal.scvU32(1),
+    };
+  }
+
+  it("filters events by topic XDR values", async () => {
+    const events = [
+      makeRpcEvent("evt-1", [xdr.ScVal.scvSymbol("transfer")]),
+      makeRpcEvent("evt-2", [xdr.ScVal.scvSymbol("mint")]),
+    ];
+    const getEvents = vi.fn().mockResolvedValue({ events });
+
+    const subscription = subscribeSorobanEvents(
+      {
+        rpcUrl: "https://rpc.test",
+        contractId: "C123",
+        filters: { topics: [xdr.ScVal.scvSymbol("transfer")] },
+        replay: { enabled: false },
+      },
+      { getEvents },
+    );
+
+    const received = await subscription.ready;
+    expect(received).toHaveLength(1);
+    expect(received[0].id).toBe("evt-1");
+    expect(getEvents).toHaveBeenCalledWith(
+      expect.objectContaining({
+        filters: expect.objectContaining({
+          contractIds: ["C123"],
+        }),
+      }),
+    );
+
+    subscription.unsubscribe();
+  });
+
+  it("filters events by event type", async () => {
+    const events = [
+      { ...makeRpcEvent("evt-1", []), type: "contract" },
+      { ...makeRpcEvent("evt-2", []), type: "diagnostic" },
+    ];
+    const getEvents = vi.fn().mockResolvedValue({ events });
+
+    const subscription = subscribeSorobanEvents(
+      {
+        rpcUrl: "https://rpc.test",
+        contractId: "C123",
+        filters: { type: "contract" },
+        replay: { enabled: false },
+      },
+      { getEvents },
+    );
+
+    const received = await subscription.ready;
+    expect(received).toHaveLength(1);
+    expect(received[0].id).toBe("evt-1");
+
+    subscription.unsubscribe();
+  });
+
+  it("replays past events within the configured replay window", async () => {
+    const pastEvents = [
+      makeRpcEvent("evt-1", [xdr.ScVal.scvSymbol("transfer")]),
+      makeRpcEvent("evt-2", [xdr.ScVal.scvSymbol("transfer")]),
+      makeRpcEvent("evt-3", [xdr.ScVal.scvSymbol("transfer")]),
+    ];
+    const getEvents = vi.fn().mockResolvedValue({ events: pastEvents });
+
+    const subscription = subscribeSorobanEvents(
+      {
+        rpcUrl: "https://rpc.test",
+        contractId: "C123",
+        replay: { enabled: true, limit: 2 },
+      },
+      { getEvents },
+    );
+
+    const replayed = await subscription.ready;
+    expect(replayed).toHaveLength(2);
+    expect(replayed.map((e) => e.id)).toEqual(["evt-2", "evt-3"]);
+
+    subscription.unsubscribe();
+  });
+
+  it("delivers real-time events to the callback after replay", async () => {
+    vi.useFakeTimers();
+
+    const pastEvents = [makeRpcEvent("evt-1", [xdr.ScVal.scvSymbol("transfer")])];
+    const liveEvents = [
+      makeRpcEvent("evt-1", [xdr.ScVal.scvSymbol("transfer")]),
+      makeRpcEvent("evt-2", [xdr.ScVal.scvSymbol("transfer")]),
+    ];
+    const getEvents = vi
+      .fn()
+      .mockResolvedValueOnce({ events: pastEvents })
+      .mockResolvedValue({ events: liveEvents });
+
+    const onEvent = vi.fn();
+    const subscription = subscribeSorobanEvents(
+      {
+        rpcUrl: "https://rpc.test",
+        contractId: "C123",
+        replay: { enabled: true, limit: 10 },
+        pollIntervalMs: 10,
+      },
+      { getEvents, onEvent },
+    );
+
+    await subscription.ready;
+    await vi.advanceTimersByTimeAsync(15);
+
+    expect(onEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "evt-2" }),
+    );
+    expect(onEvent).not.toHaveBeenCalledWith(
+      expect.objectContaining({ id: "evt-1" }),
+    );
+
+    subscription.unsubscribe();
+  });
+
+  it("stops polling and cleans up after unsubscribe", async () => {
+    vi.useFakeTimers();
+
+    const getEvents = vi.fn().mockResolvedValue({ events: [] });
+    const subscription = subscribeSorobanEvents(
+      {
+        rpcUrl: "https://rpc.test",
+        contractId: "C123",
+        replay: { enabled: false },
+        pollIntervalMs: 10,
+      },
+      { getEvents },
+    );
+
+    await subscription.ready;
+    subscription.unsubscribe();
+    const callsAfterUnsubscribe = getEvents.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(50);
+
+    expect(getEvents.mock.calls.length).toBe(callsAfterUnsubscribe);
+    expect(subscription.isActive()).toBe(false);
+  });
+
+  it("exposes an unsubscribe that is idempotent", async () => {
+    const getEvents = vi.fn().mockResolvedValue({ events: [] });
+    const subscription: SorobanEventSubscription = subscribeSorobanEvents(
+      {
+        rpcUrl: "https://rpc.test",
+        contractId: "C123",
+        replay: { enabled: false },
+      },
+      { getEvents },
+    );
+
+    await subscription.ready;
+    expect(() => {
+      subscription.unsubscribe();
+      subscription.unsubscribe();
+    }).not.toThrow();
   });
 });
 

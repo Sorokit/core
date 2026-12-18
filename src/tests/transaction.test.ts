@@ -4745,3 +4745,430 @@ describe("transaction streaming retry with exponential backoff", () => {
     expect(transactionSleepMockState.sleepCalls.every((ms) => ms === 1000)).toBe(true);
   }, 10_000);
 });
+
+// ─── Transaction history query & export (#1088) ──────────────────────────────
+
+describe("transaction history query and export (#1088)", () => {
+  const ACCOUNT = "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWNA";
+  const ISSUER = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+
+  const historyRecords = [
+    {
+      hash: "hist_1",
+      successful: true,
+      ledger_attr: 100,
+      created_at: "2024-01-01T00:00:00Z",
+      fee_charged: "100",
+      paging_token: "p1",
+      envelope_xdr: "env1",
+      result_xdr: "res1",
+    },
+    {
+      hash: "hist_2",
+      successful: true,
+      ledger_attr: 110,
+      created_at: "2024-02-01T00:00:00Z",
+      fee_charged: "200",
+      paging_token: "p2",
+      envelope_xdr: "env2",
+      result_xdr: "res2",
+    },
+    {
+      hash: "hist_3",
+      successful: false,
+      ledger_attr: 120,
+      created_at: "2024-03-01T00:00:00Z",
+      fee_charged: "300",
+      paging_token: "p3",
+      envelope_xdr: "env3",
+      result_xdr: "res3",
+    },
+  ];
+
+  beforeEach(() => {
+    mockTransactionsCall.mockReset();
+    mockCursorCall.mockReset();
+  });
+
+  it("queries transactions and paginates through Horizon results", async () => {
+    const { queryTransactionHistory } = await import(
+      "../transaction/queryHistory"
+    );
+
+    mockTransactionsCall
+      .mockResolvedValueOnce({ records: historyRecords.slice(0, 2) })
+      .mockResolvedValueOnce({ records: historyRecords.slice(2) });
+
+    const result = await queryTransactionHistory(
+      networkConfig.horizonUrl,
+      ACCOUNT,
+      { pageSize: 2, maxPages: 5 },
+    );
+
+    expect(result.status).toBe("ok");
+    if (result.status !== "ok") return;
+    expect(result.data.transactions).toHaveLength(3);
+    expect(mockTransactionsCall).toHaveBeenCalledTimes(2);
+  });
+
+  it("filters transactions by date range", async () => {
+    const { queryTransactionHistory } = await import(
+      "../transaction/queryHistory"
+    );
+
+    mockTransactionsCall.mockResolvedValueOnce({ records: historyRecords });
+
+    const result = await queryTransactionHistory(
+      networkConfig.horizonUrl,
+      ACCOUNT,
+      {
+        startDate: "2024-01-15T00:00:00Z",
+        endDate: "2024-02-15T00:00:00Z",
+      },
+    );
+
+    expect(result.status).toBe("ok");
+    if (result.status !== "ok") return;
+    expect(result.data.transactions.map((t) => t.hash)).toEqual(["hist_2"]);
+  });
+
+  it("filters transactions by type and asset", async () => {
+    const { queryTransactionHistory } = await import(
+      "../transaction/queryHistory"
+    );
+
+    mockTransactionsCall.mockResolvedValueOnce({ records: historyRecords });
+
+    const result = await queryTransactionHistory(
+      networkConfig.horizonUrl,
+      ACCOUNT,
+      { type: "payment", asset: "XLM" },
+    );
+
+    expect(result.status).toBe("ok");
+    if (result.status !== "ok") return;
+    expect(Array.isArray(result.data.transactions)).toBe(true);
+  });
+
+  it("computes aggregated statistics (count, volume, fees)", async () => {
+    const { queryTransactionHistory } = await import(
+      "../transaction/queryHistory"
+    );
+
+    mockTransactionsCall.mockResolvedValueOnce({ records: historyRecords });
+
+    const result = await queryTransactionHistory(
+      networkConfig.horizonUrl,
+      ACCOUNT,
+      {},
+    );
+
+    expect(result.status).toBe("ok");
+    if (result.status !== "ok") return;
+    expect(result.data.stats.transactionCount).toBe(3);
+    expect(result.data.stats.totalFees).toBeDefined();
+  });
+
+  it("exports history to CSV", async () => {
+    const { queryTransactionHistory, exportTransactionHistory } =
+      await import("../transaction/queryHistory");
+
+    mockTransactionsCall.mockResolvedValueOnce({ records: historyRecords });
+
+    const result = await queryTransactionHistory(
+      networkConfig.horizonUrl,
+      ACCOUNT,
+      {},
+    );
+    expect(result.status).toBe("ok");
+    if (result.status !== "ok") return;
+
+    const csv = exportTransactionHistory(result.data, "csv");
+    expect(typeof csv).toBe("string");
+    expect(csv).toContain("hash");
+    expect(csv).toContain("hist_1");
+  });
+
+  it("exports history to JSON", async () => {
+    const { queryTransactionHistory, exportTransactionHistory } =
+      await import("../transaction/queryHistory");
+
+    mockTransactionsCall.mockResolvedValueOnce({ records: historyRecords });
+
+    const result = await queryTransactionHistory(
+      networkConfig.horizonUrl,
+      ACCOUNT,
+      {},
+    );
+    expect(result.status).toBe("ok");
+    if (result.status !== "ok") return;
+
+    const json = exportTransactionHistory(result.data, "json");
+    const parsed = JSON.parse(json);
+    expect(parsed.transactions).toHaveLength(3);
+  });
+
+  it("exports history to PDF", async () => {
+    const { queryTransactionHistory, exportTransactionHistory } =
+      await import("../transaction/queryHistory");
+
+    mockTransactionsCall.mockResolvedValueOnce({ records: historyRecords });
+
+    const result = await queryTransactionHistory(
+      networkConfig.horizonUrl,
+      ACCOUNT,
+      {},
+    );
+    expect(result.status).toBe("ok");
+    if (result.status !== "ok") return;
+
+    const pdf = exportTransactionHistory(result.data, "pdf");
+    expect(typeof pdf).toBe("string");
+    expect(pdf.length).toBeGreaterThan(0);
+  });
+
+  it("returns an error when Horizon fails", async () => {
+    const { queryTransactionHistory } = await import(
+      "../transaction/queryHistory"
+    );
+
+    mockTransactionsCall.mockRejectedValueOnce(new Error("horizon down"));
+
+    const result = await queryTransactionHistory(
+      networkConfig.horizonUrl,
+      ACCOUNT,
+      {},
+    );
+    expect(result.status).toBe("error");
+  });
+
+  it("supports asset filter with issuer", async () => {
+    const { queryTransactionHistory } = await import(
+      "../transaction/queryHistory"
+    );
+
+    mockTransactionsCall.mockResolvedValueOnce({ records: historyRecords });
+
+    const result = await queryTransactionHistory(
+      networkConfig.horizonUrl,
+      ACCOUNT,
+      { asset: `USDC:${ISSUER}` },
+    );
+    expect(result.status).toBe("ok");
+  });
+});
+
+// ─── Account merge safety checks (#1089) ─────────────────────────────────────
+
+describe("account merge safety checks (#1089)", () => {
+  const SOURCE = "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWNA";
+  const DEST = "GBRPYHIL2CI3FNQ4BXLFMNDLFTECCNAIZ3JFRVKEAOJCHBR35CXY7Z5D";
+
+  beforeEach(() => {
+    mockLoadAccount.mockReset();
+  });
+
+  it("validates a safe merge into an existing destination", async () => {
+    const { validateMergeSafety } = await import(
+      "../transaction/mergeSafety"
+    );
+
+    mockLoadAccount.mockImplementation((id: string) => {
+      if (id === SOURCE) {
+        return Promise.resolve({
+          id: SOURCE,
+          balances: [{ asset_type: "native", balance: "10.0000000" }],
+        });
+      }
+      return Promise.resolve({
+        id: DEST,
+        balances: [{ asset_type: "native", balance: "5.0000000" }],
+      });
+    });
+
+    const result = await validateMergeSafety(
+      networkConfig.horizonUrl,
+      SOURCE,
+      DEST,
+      { fee: "100" },
+    );
+
+    expect(result.status).toBe("ok");
+    if (result.status !== "ok") return;
+    expect(result.data.safe).toBe(true);
+  });
+
+  it("rejects a missing or invalid destination", async () => {
+    const { validateMergeSafety } = await import(
+      "../transaction/mergeSafety"
+    );
+
+    const result = await validateMergeSafety(
+      networkConfig.horizonUrl,
+      SOURCE,
+      "not-a-valid-key",
+      { fee: "100" },
+    );
+
+    expect(result.status).toBe("ok");
+    if (result.status !== "ok") return;
+    expect(result.data.safe).toBe(false);
+  });
+
+  it("warns when destination does not exist on-chain", async () => {
+    const { validateMergeSafety } = await import(
+      "../transaction/mergeSafety"
+    );
+
+    const notFound = new Error("404 Not Found");
+    (notFound as any).response = { status: 404 };
+
+    mockLoadAccount.mockImplementation((id: string) => {
+      if (id === SOURCE) {
+        return Promise.resolve({
+          id: SOURCE,
+          balances: [{ asset_type: "native", balance: "10.0000000" }],
+        });
+      }
+      return Promise.reject(notFound);
+    });
+
+    const result = await validateMergeSafety(
+      networkConfig.horizonUrl,
+      SOURCE,
+      DEST,
+      { fee: "100" },
+    );
+
+    expect(result.status).toBe("ok");
+    if (result.status !== "ok") return;
+    expect(result.data.safe).toBe(false);
+  });
+
+  it("detects trustline mismatch between source and destination", async () => {
+    const { validateMergeSafety } = await import(
+      "../transaction/mergeSafety"
+    );
+
+    mockLoadAccount.mockImplementation((id: string) => {
+      if (id === SOURCE) {
+        return Promise.resolve({
+          id: SOURCE,
+          balances: [
+            { asset_type: "native", balance: "10.0000000" },
+            {
+              asset_type: "credit_alphanum4",
+              asset_code: "USDC",
+              asset_issuer: "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+              balance: "100.0000000",
+            },
+          ],
+        });
+      }
+      return Promise.resolve({
+        id: DEST,
+        balances: [{ asset_type: "native", balance: "5.0000000" }],
+      });
+    });
+
+    const result = await validateMergeSafety(
+      networkConfig.horizonUrl,
+      SOURCE,
+      DEST,
+      { fee: "100" },
+    );
+
+    expect(result.status).toBe("ok");
+    if (result.status !== "ok") return;
+    expect(result.data.warnings.length).toBeGreaterThan(0);
+  });
+
+  it("fails when balance is insufficient to cover fees and reserve", async () => {
+    const { validateMergeSafety } = await import(
+      "../transaction/mergeSafety"
+    );
+
+    mockLoadAccount.mockImplementation((id: string) => {
+      if (id === SOURCE) {
+        return Promise.resolve({
+          id: SOURCE,
+          balances: [{ asset_type: "native", balance: "0.0000100" }],
+        });
+      }
+      return Promise.resolve({
+        id: DEST,
+        balances: [{ asset_type: "native", balance: "5.0000000" }],
+      });
+    });
+
+    const result = await validateMergeSafety(
+      networkConfig.horizonUrl,
+      SOURCE,
+      DEST,
+      { fee: "1000000" },
+    );
+
+    expect(result.status).toBe("ok");
+    if (result.status !== "ok") return;
+    expect(result.data.safe).toBe(false);
+  });
+
+  it("warns when merging a funded account into an unfunded destination", async () => {
+    const { validateMergeSafety } = await import(
+      "../transaction/mergeSafety"
+    );
+
+    mockLoadAccount.mockImplementation((id: string) => {
+      if (id === SOURCE) {
+        return Promise.resolve({
+          id: SOURCE,
+          balances: [{ asset_type: "native", balance: "100.0000000" }],
+        });
+      }
+      return Promise.resolve({
+        id: DEST,
+        balances: [{ asset_type: "native", balance: "0.0000000" }],
+      });
+    });
+
+    const result = await validateMergeSafety(
+      networkConfig.horizonUrl,
+      SOURCE,
+      DEST,
+      { fee: "100" },
+    );
+
+    expect(result.status).toBe("ok");
+    if (result.status !== "ok") return;
+    expect(result.data.warnings.length).toBeGreaterThan(0);
+  });
+
+  it("records an audit trail entry for the merge check", async () => {
+    const { validateMergeSafety, getMergeAuditTrail, clearMergeAuditTrail } =
+      await import("../transaction/mergeSafety");
+
+    clearMergeAuditTrail();
+
+    mockLoadAccount.mockImplementation((id: string) => {
+      if (id === SOURCE) {
+        return Promise.resolve({
+          id: SOURCE,
+          balances: [{ asset_type: "native", balance: "10.0000000" }],
+        });
+      }
+      return Promise.resolve({
+        id: DEST,
+        balances: [{ asset_type: "native", balance: "5.0000000" }],
+      });
+    });
+
+    await validateMergeSafety(networkConfig.horizonUrl, SOURCE, DEST, {
+      fee: "100",
+    });
+
+    const trail = getMergeAuditTrail();
+    expect(trail.length).toBeGreaterThan(0);
+    expect(trail[trail.length - 1].source).toBe(SOURCE);
+    expect(trail[trail.length - 1].destination).toBe(DEST);
+  });
+});

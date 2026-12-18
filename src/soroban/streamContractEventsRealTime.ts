@@ -5,6 +5,7 @@
 
 import type { ContractEvent, ContractEventFilter } from "./subscribeContractEvents";
 import type { StreamContractEventsOptions } from "./types";
+import { matchesEventFilter } from "./eventSubscription";
 
 /** Type alias for the options accepted by {@link streamContractEventsRealTime}. */
 export type StreamContractEventsRealTimeOptions = StreamContractEventsOptions;
@@ -70,7 +71,9 @@ function matchesFilter(event: ContractEvent, filter?: ContractEventFilter): bool
     if (!matchesTopic) return false;
   }
 
-  return true;
+  // Delegate to the shared subscription filter matcher so topic/type filters
+  // behave identically for streaming and subscription consumers.
+  return matchesEventFilter(event, filter);
 }
 
 /**
@@ -92,12 +95,15 @@ export function streamContractEventsRealTime(
   const maxBackoff = options.maxBackoffMs ?? 60_000;
   const emptyPollDelay = options.emptyPollDelayMs ?? baseInterval;
   const requestFetch = options.fetch ?? fetch;
+  const replayWindow = options.replayWindow ?? 0;
 
   let backoffMs = baseInterval;
   let attempt = 0;
   let active = true;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const seenEventIds = new Set<string>();
+  let replayRemaining = replayWindow > 0 ? replayWindow : 0;
+  let replayDelivered = false;
 
   const scheduleNext = (): void => {
     if (!active) return;
@@ -112,7 +118,10 @@ export function streamContractEventsRealTime(
     try {
       const endpoint = new URL(`${options.horizonUrl.replace(/\/$/, "")}/ledgers`);
       endpoint.searchParams.set("order", "desc");
-      endpoint.searchParams.set("limit", "1");
+      endpoint.searchParams.set(
+        "limit",
+        String(replayRemaining > 0 ? Math.max(1, replayRemaining) : 1),
+      );
 
       const response = await requestFetch(endpoint.toString());
       if (!response.ok) {
@@ -134,13 +143,18 @@ export function streamContractEventsRealTime(
         return true;
       });
 
+      if (replayRemaining > 0) {
+        replayRemaining = Math.max(0, replayRemaining - newEvents.length);
+        if (replayRemaining === 0) replayDelivered = true;
+      }
+
       // Success — reset backoff; use emptyPollDelay when no new events
       attempt = 0;
       if (newEvents.length > 0) {
         backoffMs = baseInterval;
         options.onEvent(newEvents);
       } else {
-        backoffMs = emptyPollDelay;
+        backoffMs = replayDelivered ? emptyPollDelay : baseInterval;
       }
     } catch (caught) {
       const error = caught instanceof Error ? caught : new Error(String(caught));

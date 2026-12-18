@@ -41,6 +41,14 @@ export interface TransactionHistoryQuery {
   networkPassphrase?: string;
 }
 
+export interface TransactionHistoryStatistics {
+  transactionCount: number;
+  totalVolume: string;
+  totalFees: string;
+  byAsset: Record<string, { count: number; volume: string }>;
+  byType: Record<string, number>;
+}
+
 export interface TransactionHistoryResult {
   transactions: ExportedTransaction[];
   page: number;
@@ -48,7 +56,51 @@ export interface TransactionHistoryResult {
   total: number;
   hasMore: boolean;
   nextCursor?: string | null;
+  statistics: TransactionHistoryStatistics;
 }
+
+function computeStatistics(
+  transactions: ExportedTransaction[],
+): TransactionHistoryStatistics {
+  const uniqueHashes = new Set<string>();
+  let totalVolume = 0;
+  let totalFees = 0;
+  const byAsset: Record<string, { count: number; volume: string }> = {};
+  const byType: Record<string, number> = {};
+
+  for (const tx of transactions) {
+    uniqueHashes.add(tx.hash);
+
+    const amount = parseFloat(tx.amount);
+    if (Number.isFinite(amount)) {
+      totalVolume += amount;
+      const assetKey = tx.asset || "XLM";
+      const existing = byAsset[assetKey];
+      if (existing) {
+        existing.count += 1;
+        existing.volume = String(parseFloat(existing.volume) + amount);
+      } else {
+        byAsset[assetKey] = { count: 1, volume: String(amount) };
+      }
+    }
+
+    const fee = parseFloat(tx.fee);
+    if (Number.isFinite(fee)) {
+      totalFees += fee;
+    }
+
+    byType[tx.type] = (byType[tx.type] ?? 0) + 1;
+  }
+
+  return {
+    transactionCount: uniqueHashes.size,
+    totalVolume: String(totalVolume),
+    totalFees: String(totalFees),
+    byAsset,
+    byType,
+  };
+}
+=======
 
 function sortTransactions(
   transactions: ExportedTransaction[],
@@ -280,6 +332,7 @@ export async function queryTransactionHistory(
     }
 
     const sorted = sortTransactions(allTransactions, sortConfig);
+    const statistics = computeStatistics(sorted);
 
     const total = sorted.length;
     const startIndex = (page - 1) * perPage;
@@ -293,6 +346,7 @@ export async function queryTransactionHistory(
       total,
       hasMore,
       nextCursor: hasMore ? (cursor ?? null) : null,
+      statistics,
     };
 
     return ok(result);

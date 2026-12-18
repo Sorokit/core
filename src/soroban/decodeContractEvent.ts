@@ -88,23 +88,45 @@ export function decodeContractEvent(
       if (custom) return ok(custom as DecodedContractEvent & { data?: unknown });
     }
 
-    const contractId = String(rawEvent.contractId ?? rawEvent.contract_id ?? "");
-    const name = String(rawEvent.name ?? rawEvent.event_type ?? "");
+    const contractId = String(
+      rawEvent.contractId ?? rawEvent.contract_id ?? rawEvent.contract ?? "",
+    );
+    const name = String(
+      rawEvent.name ?? rawEvent.event_type ?? rawEvent.eventType ?? "",
+    );
 
-    const rawTopics = rawEvent.topics;
+    const rawTopics = rawEvent.topics ?? rawEvent.topic;
     const topics: string[] = Array.isArray(rawTopics)
       ? rawTopics
-          .filter((t): t is string | number | boolean => t != null)
-          .map(String)
+          .filter((t) => t != null)
+          .map((t) => {
+            // Subscription API may deliver topics as xdr.ScVal values.
+            if (isScValLike(t)) {
+              try {
+                const decoded = decodeContractValue(t as any);
+                return typeof decoded === "string" ? decoded : JSON.stringify(decoded);
+              } catch {
+                return String(t);
+              }
+            }
+            return String(t);
+          })
       : [];
 
-    const rawValue = rawEvent.value;
+    const rawValue = rawEvent.value ?? rawEvent.data;
 
     // Determine type and attempt decoding
     let eventType: string;
     let decodedValue: unknown;
 
-    if (abi !== undefined) {
+    const explicitType =
+      typeof rawEvent.type === "string" && rawEvent.type.length > 0
+        ? rawEvent.type
+        : undefined;
+
+    if (explicitType !== undefined) {
+      eventType = explicitType;
+    } else if (abi !== undefined) {
       eventType = hasMethod(abi, name) ? "known" : "unknown";
     } else {
       eventType = "unknown";

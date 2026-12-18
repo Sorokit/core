@@ -71,6 +71,18 @@ export {
   EventIndex,
 } from "./eventIndex";
 export {
+  subscribeContractEventsWithFilter,
+  createEventSubscription,
+  DEFAULT_EVENT_REPLAY_WINDOW,
+} from "./eventSubscription";
+export type {
+  ContractEventFilter,
+  EventSubscriptionOptions,
+  EventSubscriptionHandle,
+  EventSubscriptionEvent,
+  EventSubscriptionReplayInfo,
+} from "./eventSubscription";
+export {
   getContractMethods,
   parseContractSchema,
   validateContractArgs,

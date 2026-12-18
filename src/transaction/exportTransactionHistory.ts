@@ -5,7 +5,7 @@ import type { SorokitResult } from "../shared/response";
 import { isNotFoundError, toMessage } from "../shared";
 import { createHorizonServer } from "../shared/serverFactory";
 
-export type ExportFormat = "csv" | "json" | "CSV" | "JSON";
+export type ExportFormat = "csv" | "json" | "pdf" | "CSV" | "JSON" | "PDF";
 
 export interface ExportedTransaction {
   hash: string;
@@ -41,8 +41,16 @@ export interface CostBasisOptions {
   precision?: number;
 }
 
+export interface ExportStatistics {
+  transactionCount: number;
+  operationCount: number;
+  totalVolume: string;
+  totalFees: string;
+  volumeByAsset: Record<string, string>;
+}
+
 export interface ExportTransactionHistoryOptions {
-  /** Format to export: "csv" or "json". Default: "csv". */
+  /** Format to export: "csv", "json", or "pdf". Default: "csv". */
   format?: ExportFormat;
   /** Start date / after date filter (ISO string or Date). */
   fromDate?: string | Date;
@@ -166,6 +174,114 @@ export function formatTransactionsToCsv(transactions: ExportedTransaction[]): st
  */
 export function formatTransactionsToJson(transactions: ExportedTransaction[]): string {
   return JSON.stringify(transactions, null, 2);
+}
+
+/**
+ * Compute aggregated statistics for a set of exported transactions.
+ */
+export function computeExportStatistics(transactions: ExportedTransaction[]): ExportStatistics {
+  const txHashes = new Set<string>();
+  const volumeByAsset: Record<string, string> = {};
+  let totalFees = 0;
+
+  for (const tx of transactions) {
+    txHashes.add(tx.hash);
+
+    const fee = Number(tx.fee);
+    if (Number.isFinite(fee)) {
+      totalFees += fee;
+    }
+
+    const amount = Number(tx.amount);
+    if (Number.isFinite(amount)) {
+      const assetKey = tx.asset || "XLM";
+      const current = Number(volumeByAsset[assetKey] ?? "0");
+      volumeByAsset[assetKey] = String(current + Math.abs(amount));
+    }
+  }
+
+  const totalVolume = Object.values(volumeByAsset).reduce(
+    (sum, value) => sum + Number(value),
+    0,
+  );
+
+  return {
+    transactionCount: txHashes.size,
+    operationCount: transactions.length,
+    totalVolume: String(totalVolume),
+    totalFees: String(totalFees),
+    volumeByAsset,
+  };
+}
+
+function escapePdfText(value: string): string {
+  return value.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
+}
+
+/**
+ * Build a minimal, valid PDF document containing the exported transactions and statistics.
+ */
+export function formatTransactionsToPdf(
+  transactions: ExportedTransaction[],
+  statistics?: ExportStatistics,
+): string {
+  const stats = statistics ?? computeExportStatistics(transactions);
+  const lines: string[] = [
+    "Transaction History Export",
+    `Transactions: ${stats.transactionCount}  Operations: ${stats.operationCount}`,
+    `Total Volume: ${stats.totalVolume}  Total Fees: ${stats.totalFees}`,
+    "",
+    "Hash | Date | Ledger | Status | Type | Asset | Amount | Fee",
+  ];
+
+  for (const tx of transactions) {
+    lines.push(
+      [
+        tx.hash,
+        tx.date,
+        String(tx.ledger),
+        tx.status,
+        tx.type,
+        tx.asset,
+        tx.amount,
+        tx.fee,
+      ].join(" | "),
+    );
+  }
+
+  const fontSize = 9;
+  const lineHeight = 12;
+  const margin = 40;
+  const contentLines = lines.map(
+    (line, index) =>
+      `BT /F1 ${fontSize} Tf ${margin} ${-index * lineHeight} Td (${escapePdfText(line)}) Tj ET`,
+  );
+  const content = contentLines.join("\n");
+
+  const objects: string[] = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+  ];
+
+  let pdf = "%PDF-1.4\n";
+  const offsets: number[] = [];
+  objects.forEach((obj, index) => {
+    offsets.push(pdf.length);
+    pdf += `${index + 1} 0 obj\n${obj}\nendobj\n`;
+  });
+
+  const xrefOffset = pdf.length;
+  pdf += `xref\n0 ${objects.length + 1}\n`;
+  pdf += "0000000000 65535 f \n";
+  for (const offset of offsets) {
+    pdf += `${String(offset).padStart(10, "0")} 00000 n \n`;
+  }
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`;
+
+  return pdf;
 }
 
 interface ExtractedOperation {
@@ -361,7 +477,7 @@ export async function exportTransactionHistory(
   publicKey: string,
   options?: ExportTransactionHistoryOptions,
 ): Promise<SorokitResult<string>> {
-  const format = (options?.format ?? "csv").toLowerCase() as "csv" | "json";
+  const format = (options?.format ?? "csv").toLowerCase() as "csv" | "json" | "pdf";
   const order = options?.order ?? "desc";
   const limit = options?.limit;
   const passphrase = options?.networkPassphrase;
@@ -533,6 +649,8 @@ export async function exportTransactionHistory(
 
     if (format === "json") {
       return ok(formatTransactionsToJson(exportedTransactions));
+    } else if (format === "pdf") {
+      return ok(formatTransactionsToPdf(exportedTransactions));
     } else {
       return ok(formatTransactionsToCsv(exportedTransactions));
     }
