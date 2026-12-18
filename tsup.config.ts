@@ -11,6 +11,7 @@ export default defineConfig({
     "src/soroban/index.ts",
     "src/network/index.ts",
     "src/shared/index.ts",
+    "src/shared/public.ts",
     "src/integration/index.ts",
     "src/lazy/index.ts",
     "src/shared/keyManagement.ts",
@@ -26,5 +27,6 @@ export default defineConfig({
   splitting: true,
   treeshake: true,
   minify: true,
+  esbuildOptions(options) { options.drop = ["debugger"]; options.pure = ["console.debug", "console.trace"]; },
   external: ["@stellar/stellar-sdk", "@walletconnect/sign-client"],
 });

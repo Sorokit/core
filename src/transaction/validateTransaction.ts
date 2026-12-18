@@ -10,6 +10,10 @@ const DEFAULT_MIN_FEE_STROOPS = 100;
 const DEFAULT_MAX_FEE_STROOPS = 100_000;
 /** Maximum number of operations allowed per Stellar transaction. */
 export const MAX_OPERATIONS_PER_TRANSACTION = 100;
+/** Warn when a built XDR exceeds this size (bytes/chars). Leaves room before the ~100 KB budget / ~104,000-byte network hard limit. */
+export const XDR_SIZE_WARNING_BYTES = 50_000;
+/** SDK/network XDR size budget (bytes/chars). Stellar hard limit is ~104,000 bytes. */
+export const MAX_XDR_SIZE_BYTES = 100_000;
 
 const KNOWN_NETWORK_PASSPHRASES: Record<string, string> = {
   "Public Global Stellar Network ; September 2015": "mainnet",
@@ -54,6 +58,10 @@ export interface ValidationRules {
   minFee?: number;
   /** Maximum acceptable fee in stroops. Default: 100_000 */
   maxFee?: number;
+  /** Warn when XDR size exceeds this many bytes. Default: 50_000 (50 KB). */
+  warnXdrBytes?: number;
+  /** Max XDR size budget in bytes for percentage reporting. Default: 100_000 (~100 KB). */
+  maxXdrBytes?: number;
   /** Custom validation rules that receive the parsed transaction context */
   custom?: CustomValidationRule[];
 }
@@ -123,6 +131,34 @@ export function validateTransaction(
       field: "operations",
       message: `Transaction has ${opCount} operations but maximum is ${MAX_OPERATIONS_PER_TRANSACTION}`,
       severity: "error",
+    });
+  }
+
+  // ── XDR size warning (#1071) ───────────────────────────────────────────────
+  // Base64 XDR char length approximates envelope bytes; warn early so callers
+  // can optimize before hitting the ~100 KB SDK budget / ~104,000-byte network limit.
+  const xdrBytes = Buffer.byteLength(transactionXdr, "utf8");
+  const maxXdrBytes = rules?.maxXdrBytes ?? MAX_XDR_SIZE_BYTES;
+  const warnXdrBytes = rules?.warnXdrBytes ?? XDR_SIZE_WARNING_BYTES;
+  if (xdrBytes > maxXdrBytes) {
+    const pct = ((xdrBytes / maxXdrBytes) * 100).toFixed(1);
+    issues.push({
+      field: "xdr",
+      message:
+        `Transaction XDR size ${xdrBytes} bytes exceeds limit ${maxXdrBytes} bytes (${pct}% of budget; warning threshold ${warnXdrBytes} bytes). ` +
+        `Stellar network hard limit is ~104,000 bytes; submission may fail. ` +
+        `Optimization tips: reduce operations (batch/split transactions); use a hash memo instead of a long text memo; remove unused data entries/signers.`,
+      severity: "error",
+    });
+  } else if (xdrBytes > warnXdrBytes) {
+    const pct = ((xdrBytes / maxXdrBytes) * 100).toFixed(1);
+    issues.push({
+      field: "xdr",
+      message:
+        `Transaction XDR size ${xdrBytes} bytes is above warning threshold ${warnXdrBytes} bytes ` +
+        `(limit ${maxXdrBytes} bytes, ${pct}% of budget). ` +
+        `Optimization tips: reduce operations (batch/split transactions); use a hash memo instead of a long text memo; remove unused data entries/signers.`,
+      severity: "warning",
     });
   }
 
