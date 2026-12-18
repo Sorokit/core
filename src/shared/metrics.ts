@@ -12,6 +12,8 @@ export interface MetricEntry {
   success: boolean;
   /** Unix epoch ms at which the operation completed */
   timestamp: number;
+  /** Optional error type/category when the operation failed */
+  errorType?: string;
 }
 
 export interface MetricSummary {
@@ -71,6 +73,19 @@ class MetricsCollector {
 
   get size(): number {
     return this.entries.length;
+  }
+
+  /** Return a filtered copy of raw entries (used for error statistics). */
+  getEntries(filter?: MetricsFilter): MetricEntry[] {
+    let filtered = this.entries;
+    if (filter?.operation !== undefined) {
+      filtered = filtered.filter((e) => e.operation === filter.operation);
+    }
+    if (filter?.since !== undefined) {
+      const since = filter.since;
+      filtered = filtered.filter((e) => e.timestamp >= since);
+    }
+    return filtered.slice();
   }
 
   getMetrics(filter?: MetricsFilter): MetricSummary[] {
@@ -136,12 +151,14 @@ export function recordMetric(
   operation: string,
   durationMs: number,
   success: boolean,
+  errorType?: string,
 ): void {
   metricsCollector.record({
     operation,
     durationMs,
     success,
     timestamp: Date.now(),
+    errorType: success ? undefined : errorType ?? "unknown",
   });
 }
 
@@ -160,6 +177,7 @@ export function getMetrics(filter?: MetricsFilter): MetricSummary[] {
  */
 export function clearMetrics(): void {
   metricsCollector.clear();
+  resetCacheStats();
 }
 
 /**
@@ -175,15 +193,17 @@ export async function withMetrics<T>(
 ): Promise<T> {
   const start = performance.now();
   let success = true;
+  let errorType: string | undefined;
   try {
     const result = await fn();
     return result;
   } catch (e) {
     success = false;
+    errorType = e instanceof Error ? e.name || "Error" : typeof e;
     throw e;
   } finally {
     const durationMs = performance.now() - start;
-    recordMetric(operation, durationMs, success);
+    recordMetric(operation, durationMs, success, errorType);
   }
 }
 
@@ -275,7 +295,9 @@ export async function profileOperation<T>(
     recordMetric(operation, performance.now() - start, !isErrorResult(result));
     return result;
   } catch (error) {
-    recordMetric(operation, performance.now() - start, false);
+    const errorType =
+      error instanceof Error ? error.name || "Error" : typeof error;
+    recordMetric(operation, performance.now() - start, false, errorType);
     throw error;
   }
 }
@@ -301,10 +323,21 @@ export function exportPerformanceMetrics(): string {
 }
 
 /**
+ * Export performance metrics in the requested format.
+ * Supports "json" (default) and "prometheus".
+ */
+export function exportMetrics(format: "json" | "prometheus" = "json"): string {
+  return format === "prometheus"
+    ? exportPrometheusMetrics()
+    : exportPerformanceMetrics();
+}
+
+/**
  * Clear all recorded samples (does not change the enabled state).
  */
 export function resetPerformanceMetrics(): void {
   metricsCollector.clear();
+  resetCacheStats();
 }
 
 /** A monotonic event counter suitable for cache hits, retries, and errors. */
@@ -337,11 +370,11 @@ export class Timer {
 
   constructor(public readonly operation: string) {}
 
-  stop(success = true): number {
+  stop(success = true, errorType?: string): number {
     if (this.stopped) return 0;
     this.stopped = true;
     const durationMs = performance.now() - this.startedAt;
-    recordMetric(this.operation, durationMs, success);
+    recordOperationMetric(this.operation, durationMs, success, errorType);
     return durationMs;
   }
 }
@@ -352,4 +385,229 @@ export function createCounter(name: string, initialValue?: number): Counter {
 
 export function startTimer(operation: string): Timer {
   return new Timer(operation);
+}
+
+/* ------------------------------------------------------------------ */
+/*  Performance metrics collection & export (#1101)                   */
+/* ------------------------------------------------------------------ */
+
+/** Canonical operation names for the key SDK boundaries. */
+export const OPERATION_FETCH = "fetch";
+export const OPERATION_SIGN = "sign";
+export const OPERATION_SUBMIT = "submit";
+
+/** Time window identifiers supported by windowed aggregation. */
+export type TimeWindow = "hour" | "day";
+
+const WINDOW_MS: Record<TimeWindow, number> = {
+  hour: 60 * 60 * 1000,
+  day: 24 * 60 * 60 * 1000,
+};
+
+/** Cache hit/miss counters. */
+export interface CacheStats {
+  hits: number;
+  misses: number;
+  /** Hit rate in the range [0, 1]; 0 when no lookups have occurred. */
+  hitRate: number;
+}
+
+/** Error counts grouped by error type. */
+export interface ErrorStats {
+  total: number;
+  /** Overall error rate in the range [0, 1]. */
+  errorRate: number;
+  byType: Record<string, number>;
+}
+
+/** Dashboard-friendly summary of collected performance metrics. */
+export interface DashboardSummary {
+  generatedAt: number;
+  window: TimeWindow | "all";
+  totalOperations: number;
+  totalSuccess: number;
+  totalFailures: number;
+  errorRate: number;
+  cache: CacheStats;
+  errors: ErrorStats;
+  operations: MetricSummary[];
+}
+
+let cacheHits = 0;
+let cacheMisses = 0;
+
+/** Record a cache hit. */
+export function recordCacheHit(count = 1): void {
+  if (Number.isFinite(count) && count > 0) cacheHits += count;
+}
+
+/** Record a cache miss. */
+export function recordCacheMiss(count = 1): void {
+  if (Number.isFinite(count) && count > 0) cacheMisses += count;
+}
+
+/** Return current cache hit/miss statistics. */
+export function getCacheStats(): CacheStats {
+  const total = cacheHits + cacheMisses;
+  return {
+    hits: cacheHits,
+    misses: cacheMisses,
+    hitRate: total > 0 ? cacheHits / total : 0,
+  };
+}
+
+/** Reset cache hit/miss counters. */
+export function resetCacheStats(): void {
+  cacheHits = 0;
+  cacheMisses = 0;
+}
+
+/**
+ * Record a completed operation including an optional error type.
+ * Extends {@link recordMetric} with error categorization.
+ */
+export function recordOperationMetric(
+  operation: string,
+  durationMs: number,
+  success: boolean,
+  errorType?: string,
+): void {
+  metricsCollector.record({
+    operation,
+    durationMs,
+    success,
+    timestamp: Date.now(),
+    errorType: success ? undefined : errorType ?? "unknown",
+  });
+}
+
+/**
+ * Wrap an async operation and record its metric with error-type capture.
+ * Uses `performance.now()` for high-resolution timing.
+ */
+export async function withOperationMetrics<T>(
+  operation: string,
+  fn: () => Promise<T>,
+): Promise<T> {
+  const start = performance.now();
+  try {
+    const result = await fn();
+    recordOperationMetric(operation, performance.now() - start, true);
+    return result;
+  } catch (error) {
+    const errorType =
+      error instanceof Error ? error.name || "Error" : typeof error;
+    recordOperationMetric(operation, performance.now() - start, false, errorType);
+    throw error;
+  }
+}
+
+/** Compute the `since` timestamp for a given time window. */
+export function windowStart(window: TimeWindow, now = Date.now()): number {
+  return now - WINDOW_MS[window];
+}
+
+/**
+ * Return aggregated metric summaries restricted to a time window
+ * (e.g. the last hour or last day).
+ */
+export function getMetricsForWindow(
+  window: TimeWindow,
+  filter?: Omit<MetricsFilter, "since">,
+): MetricSummary[] {
+  return getMetrics({ ...filter, since: windowStart(window) });
+}
+
+/** Compute error statistics (overall rate and breakdown by type). */
+export function getErrorStats(filter?: MetricsFilter): ErrorStats {
+  const entries = metricsCollector.getEntries(filter);
+  const byType: Record<string, number> = {};
+  let failures = 0;
+  for (const entry of entries) {
+    if (!entry.success) {
+      failures += 1;
+      const type = entry.errorType ?? "unknown";
+      byType[type] = (byType[type] ?? 0) + 1;
+    }
+  }
+  return {
+    total: failures,
+    errorRate: entries.length > 0 ? failures / entries.length : 0,
+    byType,
+  };
+}
+
+/**
+ * Build a dashboard-friendly summary of collected metrics, optionally
+ * restricted to a time window.
+ */
+export function getDashboardSummary(window: TimeWindow | "all" = "all"): DashboardSummary {
+  const filter: MetricsFilter | undefined =
+    window === "all" ? undefined : { since: windowStart(window) };
+  const operations = getMetrics(filter);
+  const totalOperations = operations.reduce((acc, o) => acc + o.count, 0);
+  const totalSuccess = operations.reduce((acc, o) => acc + o.successCount, 0);
+  const totalFailures = operations.reduce((acc, o) => acc + o.failureCount, 0);
+  return {
+    generatedAt: Date.now(),
+    window,
+    totalOperations,
+    totalSuccess,
+    totalFailures,
+    errorRate: totalOperations > 0 ? totalFailures / totalOperations : 0,
+    cache: getCacheStats(),
+    errors: getErrorStats(filter),
+    operations,
+  };
+}
+
+/** Escape a Prometheus label value. */
+function escapePromLabel(value: string): string {
+  return value.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n");
+}
+
+/**
+ * Export collected metrics in Prometheus text exposition format.
+ */
+export function exportPrometheusMetrics(window: TimeWindow | "all" = "all"): string {
+  const summary = getDashboardSummary(window);
+  const lines: string[] = [];
+
+  lines.push("# HELP sdk_operation_duration_ms Operation latency in milliseconds");
+  lines.push("# TYPE sdk_operation_duration_ms summary");
+  for (const op of summary.operations) {
+    const label = `operation="${escapePromLabel(op.operation)}"`;
+    lines.push(`sdk_operation_duration_ms{${label},quantile="0.5"} ${op.p50}`);
+    lines.push(`sdk_operation_duration_ms{${label},quantile="0.95"} ${op.p95}`);
+    lines.push(`sdk_operation_duration_ms{${label},quantile="0.99"} ${op.p99}`);
+    lines.push(`sdk_operation_duration_ms_sum{${label}} ${op.avg * op.count}`);
+    lines.push(`sdk_operation_duration_ms_count{${label}} ${op.count}`);
+  }
+
+  lines.push("# HELP sdk_operation_errors_total Total failed operations by type");
+  lines.push("# TYPE sdk_operation_errors_total counter");
+  for (const [type, count] of Object.entries(summary.errors.byType)) {
+    lines.push(
+      `sdk_operation_errors_total{type="${escapePromLabel(type)}"} ${count}`,
+    );
+  }
+
+  lines.push("# HELP sdk_cache_hits_total Total cache hits");
+  lines.push("# TYPE sdk_cache_hits_total counter");
+  lines.push(`sdk_cache_hits_total ${summary.cache.hits}`);
+  lines.push("# HELP sdk_cache_misses_total Total cache misses");
+  lines.push("# TYPE sdk_cache_misses_total counter");
+  lines.push(`sdk_cache_misses_total ${summary.cache.misses}`);
+  lines.push("# HELP sdk_cache_hit_rate Cache hit rate in [0,1]");
+  lines.push("# TYPE sdk_cache_hit_rate gauge");
+  lines.push(`sdk_cache_hit_rate ${summary.cache.hitRate}`);
+
+  return lines.join("\n") + "\n";
+}
+
+/**
+ * Export a dashboard-friendly summary as a JSON string.
+ */
+export function exportDashboardJson(window: TimeWindow | "all" = "all"): string {
+  return JSON.stringify(getDashboardSummary(window), null, 2);
 }

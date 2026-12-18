@@ -481,6 +481,286 @@ export async function discoverPaymentPaths(
 }
 
 
+// ─── Route optimization (#1086) ───────────────────────────────────────────────
+
+/** Default number of optimized routes returned by {@link optimizePaymentRoutes}. */
+export const DEFAULT_OPTIMIZED_ROUTE_LIMIT = 5;
+
+/** A single leg of an optimized route, with its own rate and fee estimate. */
+export interface OptimizedRouteLeg {
+  /** Asset sold on this leg */
+  from: SwapRouteAsset;
+  /** Asset bought on this leg */
+  to: SwapRouteAsset;
+  /** Amount of `from` consumed by this leg */
+  sourceAmount: string;
+  /** Amount of `to` produced by this leg */
+  destinationAmount: string;
+  /** Exchange rate for this leg (destinationAmount / sourceAmount) */
+  rate: string;
+  /** Estimated network fee (in stroops) attributable to this leg */
+  feeStroops: string;
+}
+
+/** Diagnostics describing how an optimized route was produced. */
+export interface RouteDiagnostics {
+  /** Number of intermediate hops in the route */
+  hops: number;
+  /** Number of legs (hops + 1) */
+  legs: number;
+  /** Overall exchange rate (final destination amount / source amount) */
+  effectiveRate: string;
+  /** Total estimated fee across all legs, in stroops */
+  totalFeeStroops: string;
+  /** Estimated fee as a fraction of the source amount (fee / sourceAmount) */
+  feeRate: string;
+  /** Whether the route is a direct conversion (no intermediate assets) */
+  isDirect: boolean;
+  /** Whether the route was served from cache */
+  fromCache: boolean;
+}
+
+/** A ranked, optimized payment route with per-leg and aggregate diagnostics. */
+export interface OptimizedPaymentRoute {
+  /** Source asset */
+  source: SwapRouteAsset;
+  /** Destination asset */
+  destination: SwapRouteAsset;
+  /** Intermediate assets (0–5) */
+  path: SwapRouteAsset[];
+  /** Amount of the source asset required */
+  sourceAmount: string;
+  /** Amount of the destination asset delivered */
+  destinationAmount: string;
+  /** Overall exchange rate (destinationAmount / sourceAmount) */
+  rate: string;
+  /** Per-leg breakdown */
+  legs: OptimizedRouteLeg[];
+  /** Route diagnostics */
+  diagnostics: RouteDiagnostics;
+}
+
+/** Result of {@link optimizePaymentRoutes}. */
+export interface OptimizedRoutesResult {
+  /** Top N routes, ranked by best final amount received (highest first) */
+  routes: OptimizedPaymentRoute[];
+  /** Number of candidate paths considered before ranking */
+  candidatesConsidered: number;
+  /** Whether the result was served from cache */
+  fromCache: boolean;
+}
+
+/** Options for {@link optimizePaymentRoutes}. */
+export interface OptimizePaymentRoutesOptions {
+  /** Maximum number of routes to return (default: 5) */
+  limit?: number;
+  /** Maximum intermediate hops allowed per route (default: 5, max: 5) */
+  maxHops?: number;
+  /** Cache TTL in milliseconds (default: 5 minutes) */
+  cacheTtlMs?: number;
+  /** Bypass the cache and force a fresh Horizon query */
+  skipCache?: boolean;
+}
+
+const optimizeRoutesCache = new Map<string, { result: OptimizedRoutesResult; expiresAt: number }>();
+
+/** Clear the module-level optimized route cache. Intended for tests. */
+export function clearOptimizedRoutesCache(): void {
+  optimizeRoutesCache.clear();
+}
+
+function assetKey(asset: SwapRouteAsset): string {
+  return `${asset.code.toUpperCase()}:${asset.issuer ?? "native"}`;
+}
+
+function toStellarAsset(asset: SwapRouteAsset): Asset {
+  return asset.code.toUpperCase() === "XLM"
+    ? Asset.native()
+    : new Asset(asset.code, asset.issuer!);
+}
+
+function validateRouteAsset(asset: SwapRouteAsset, field: string): SorokitResult<SwapRouteAsset> {
+  if (!asset || typeof asset.code !== "string" || asset.code.trim().length === 0) {
+    return err(SorokitErrorCode.ROUTER_INVALID_PATH, `${field} must have a non-empty asset code`);
+  }
+  if (asset.code.toUpperCase() !== "XLM" && !asset.issuer) {
+    return err(
+      SorokitErrorCode.ROUTER_INVALID_PATH,
+      `${field} issuer is required for non-native asset: ${asset.code}`,
+    );
+  }
+  return ok(asset);
+}
+
+function computeRate(numerator: string, denominator: string): string {
+  const n = Number(numerator);
+  const d = Number(denominator);
+  if (!Number.isFinite(n) || !Number.isFinite(d) || d <= 0) return "0";
+  return (n / d).toString();
+}
+
+/**
+ * Discover and rank optimized payment routes between two assets.
+ *
+ * Queries Horizon's strict-receive path-finding endpoint for the requested
+ * destination amount, enumerates candidate paths (up to 5 intermediate
+ * assets), computes per-leg exchange rates and fee estimates, and ranks the
+ * routes by the final amount received (highest first). The top `limit`
+ * routes are returned along with diagnostics.
+ *
+ * @param horizonUrl   Base URL of the Horizon server.
+ * @param source       G-address of the paying account.
+ * @param destination  G-address of the receiving account.
+ * @param sourceAsset  Asset the source account will spend.
+ * @param destAsset    Asset the destination account should receive.
+ * @param destAmount   Amount of `destAsset` to receive.
+ * @param options      Ranking, hop, and cache options.
+ */
+export async function optimizePaymentRoutes(
+  horizonUrl: string,
+  source: string,
+  destination: string,
+  sourceAsset: SwapRouteAsset,
+  destAsset: SwapRouteAsset,
+  destAmount: string,
+  options?: OptimizePaymentRoutesOptions,
+): Promise<SorokitResult<OptimizedRoutesResult>> {
+  const sourceAddrResult = validateStellarAddress(source);
+  if (sourceAddrResult.status === "error") {
+    return err(SorokitErrorCode.INVALID_ADDRESS, `source — ${sourceAddrResult.error.message}`);
+  }
+  const destAddrResult = validateStellarAddress(destination);
+  if (destAddrResult.status === "error") {
+    return err(SorokitErrorCode.INVALID_ADDRESS, `destination — ${destAddrResult.error.message}`);
+  }
+  const amtResult = validateAmount(destAmount);
+  if (amtResult.status === "error") {
+    return err(SorokitErrorCode.ROUTER_INVALID_PATH, `destAmount — ${amtResult.error.message}`);
+  }
+  const srcAssetResult = validateRouteAsset(sourceAsset, "sourceAsset");
+  if (srcAssetResult.status === "error") return srcAssetResult;
+  const dstAssetResult = validateRouteAsset(destAsset, "destAsset");
+  if (dstAssetResult.status === "error") return dstAssetResult;
+
+  if (isSameAsset(sourceAsset, destAsset)) {
+    return err(
+      SorokitErrorCode.ROUTER_INVALID_PATH,
+      "Router path is invalid: source and destination assets cannot be the same",
+    );
+  }
+
+  const limit = options?.limit ?? DEFAULT_OPTIMIZED_ROUTE_LIMIT;
+  if (!Number.isInteger(limit) || limit <= 0) {
+    return err(SorokitErrorCode.ROUTER_INVALID_PATH, "limit must be a positive integer");
+  }
+  const maxHops = options?.maxHops ?? MAX_PATH_PAYMENT_INTERMEDIATE_ASSETS;
+  if (!Number.isInteger(maxHops) || maxHops < 0 || maxHops > MAX_PATH_PAYMENT_INTERMEDIATE_ASSETS) {
+    return err(
+      SorokitErrorCode.ROUTER_INVALID_PATH,
+      `maxHops must be an integer between 0 and ${MAX_PATH_PAYMENT_INTERMEDIATE_ASSETS}`,
+    );
+  }
+
+  const cacheKey = `${horizonUrl}|${source}|${destination}|${assetKey(sourceAsset)}|${assetKey(destAsset)}|${destAmount}|${limit}|${maxHops}`;
+  if (!options?.skipCache) {
+    const cached = optimizeRoutesCache.get(cacheKey);
+    if (cached && Date.now() < cached.expiresAt) {
+      return ok({ ...cached.result, fromCache: true });
+    }
+    if (cached) optimizeRoutesCache.delete(cacheKey);
+  }
+
+  try {
+    const server = createHorizonServer(horizonUrl);
+    const response = await server
+      .strictReceivePaths(source, toStellarAsset(destAsset), destAmount)
+      .call();
+
+    const baseFeeStroops = 100; // base fee per operation in stroops
+    const candidates: OptimizedPaymentRoute[] = [];
+
+    for (const record of response.records) {
+      const recordSourceAsset = toSwapRouteAsset({
+        asset_type: record.source_asset_type,
+        asset_code: record.source_asset_code,
+        asset_issuer: record.source_asset_issuer,
+      });
+      if (assetKey(recordSourceAsset) !== assetKey(sourceAsset)) continue;
+
+      const intermediate = record.path.map(toSwapRouteAsset);
+      if (intermediate.length > maxHops) continue;
+
+      const chain: SwapRouteAsset[] = [sourceAsset, ...intermediate, destAsset];
+      const legs: OptimizedRouteLeg[] = [];
+      const totalSource = Number(record.source_amount);
+      const totalDest = Number(record.destination_amount);
+      const legCount = chain.length - 1;
+      // Distribute the source/destination amounts proportionally across legs
+      // as a best-effort estimate; Horizon only reports aggregate amounts.
+      const perLegSource = legCount > 0 ? totalSource / legCount : totalSource;
+      const perLegDest = legCount > 0 ? totalDest / legCount : totalDest;
+      for (let i = 0; i < legCount; i++) {
+        const from = chain[i];
+        const to = chain[i + 1];
+        const legSource = perLegSource.toString();
+        const legDest = perLegDest.toString();
+        legs.push({
+          from,
+          to,
+          sourceAmount: legSource,
+          destinationAmount: legDest,
+          rate: computeRate(legDest, legSource),
+          feeStroops: String(baseFeeStroops),
+        });
+      }
+
+      const totalFeeStroops = baseFeeStroops * Math.max(legCount, 1);
+      const effectiveRate = computeRate(record.destination_amount, record.source_amount);
+      const feeRate = computeRate(String(totalFeeStroops / 1e7), record.source_amount);
+
+      candidates.push({
+        source: sourceAsset,
+        destination: destAsset,
+        path: intermediate,
+        sourceAmount: record.source_amount,
+        destinationAmount: record.destination_amount,
+        rate: effectiveRate,
+        legs,
+        diagnostics: {
+          hops: intermediate.length,
+          legs: legCount,
+          effectiveRate,
+          totalFeeStroops: String(totalFeeStroops),
+          feeRate,
+          isDirect: intermediate.length === 0,
+          fromCache: false,
+        },
+      });
+    }
+
+    const ranked = candidates
+      .sort((a, b) => Number(b.destinationAmount) - Number(a.destinationAmount))
+      .slice(0, limit);
+
+    const result: OptimizedRoutesResult = {
+      routes: ranked,
+      candidatesConsidered: candidates.length,
+      fromCache: false,
+    };
+
+    const ttlMs = options?.cacheTtlMs ?? DEFAULT_PATH_DISCOVERY_CACHE_TTL_MS;
+    optimizeRoutesCache.set(cacheKey, { result, expiresAt: Date.now() + ttlMs });
+
+    return ok(result);
+  } catch (cause) {
+    return err(
+      SorokitErrorCode.ROUTER_INVALID_PATH,
+      `Failed to optimize payment routes: ${toMessage(cause)}`,
+      cause,
+    );
+  }
+}
+
 /** A route quote with a maximum fillable destination amount. */
 export interface PaymentRouteQuote {
   route: SwapRoute;

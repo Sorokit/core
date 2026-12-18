@@ -23,3 +23,24 @@ export {
 export type { MockClientConfig, MockClientOverrides } from "./mockClient";
 export { setupMockServer, teardownMockServer, setupMockServerScenario } from "./mockServer";
 export type { MockServerScenario, MockServerOptions } from "./mockServer";
+export {
+  createMockContract,
+  createMockTokenContract,
+  createMockContractFactory,
+  createMockSimulationResponse,
+  createMockEventDelivery,
+  MOCK_CONTRACT_ID,
+  MOCK_TOKEN_CONTRACT_ID,
+  MOCK_SIMULATION_SUCCESS,
+  MOCK_SIMULATION_FAILURE,
+  MOCK_CONTRACT_EVENT,
+} from "./mockContracts";
+export type {
+  MockContract,
+  MockContractConfig,
+  MockContractCallOptions,
+  MockContractFactory,
+  MockSimulationResponse,
+  MockEventDelivery,
+  MockEventDeliveryOptions,
+} from "./mockContracts";

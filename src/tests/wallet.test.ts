@@ -1342,6 +1342,11 @@ describe("prioritizeWallet (#95)", () => {
 });
 
 import { listConnectedAccounts, switchAccount } from "../wallet/index";
+import {
+  connectWithFallback,
+  orderAdaptersByAvailability,
+  createFallbackChain,
+} from "../wallet/adapterFallback";
 import type {
   ConnectedAccountsResult,
   AccountSwitchResult,
@@ -1841,6 +1846,193 @@ describe("signing delegation", () => {
         { signer: "GA", signature: createDecoratedSignature() },
       ]),
     ).toThrow(/expired/);
+  });
+});
+
+describe("adapter fallback and priority ordering (#1099)", () => {
+  it("tries adapters in the provided priority order and stops at first success", async () => {
+    const first = fakeAdapter({
+      walletType: WalletType.FREIGHTER,
+      connect: vi.fn().mockResolvedValue(ok(ACCOUNT_A)),
+    });
+    const second = fakeAdapter({
+      walletType: WalletType.XBULL,
+      connect: vi.fn().mockResolvedValue(ok(ACCOUNT_B)),
+    });
+
+    const result = await connectWithFallback([first, second]);
+
+    expect(result.status).toBe("ok");
+    if (result.status === "ok") {
+      expect(result.data.walletType).toBe(WalletType.FREIGHTER);
+      expect(result.data.publicKey).toBe(ACCOUNT_A);
+    }
+    expect(first.connect).toHaveBeenCalledOnce();
+    expect(second.connect).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the next adapter when the first connection fails", async () => {
+    const first = fakeAdapter({
+      walletType: WalletType.FREIGHTER,
+      connect: vi
+        .fn()
+        .mockResolvedValue(
+          err(SorokitErrorCode.WALLET_CONNECT_FAILED, "locked"),
+        ),
+    });
+    const second = fakeAdapter({
+      walletType: WalletType.XBULL,
+      connect: vi.fn().mockResolvedValue(ok(ACCOUNT_B)),
+    });
+
+    const result = await connectWithFallback([first, second]);
+
+    expect(result.status).toBe("ok");
+    if (result.status === "ok") {
+      expect(result.data.walletType).toBe(WalletType.XBULL);
+      expect(result.data.publicKey).toBe(ACCOUNT_B);
+    }
+    expect(first.connect).toHaveBeenCalledOnce();
+    expect(second.connect).toHaveBeenCalledOnce();
+  });
+
+  it("falls back when an adapter throws during connect", async () => {
+    const first = fakeAdapter({
+      walletType: WalletType.FREIGHTER,
+      connect: vi.fn().mockRejectedValue(new Error("boom")),
+    });
+    const second = fakeAdapter({
+      walletType: WalletType.LOBSTR,
+      connect: vi.fn().mockResolvedValue(ok(ACCOUNT_C)),
+    });
+
+    const result = await connectWithFallback([first, second]);
+
+    expect(result.status).toBe("ok");
+    if (result.status === "ok") {
+      expect(result.data.walletType).toBe(WalletType.LOBSTR);
+    }
+  });
+
+  it("skips unavailable adapters without calling connect", async () => {
+    const unavailable = fakeAdapter({
+      walletType: WalletType.FREIGHTER,
+      isAvailable: () => false,
+      connect: vi.fn().mockResolvedValue(ok(ACCOUNT_A)),
+    });
+    const available = fakeAdapter({
+      walletType: WalletType.XBULL,
+      connect: vi.fn().mockResolvedValue(ok(ACCOUNT_B)),
+    });
+
+    const result = await connectWithFallback([unavailable, available]);
+
+    expect(result.status).toBe("ok");
+    if (result.status === "ok") {
+      expect(result.data.walletType).toBe(WalletType.XBULL);
+    }
+    expect(unavailable.connect).not.toHaveBeenCalled();
+  });
+
+  it("returns an error when every adapter fails", async () => {
+    const first = fakeAdapter({
+      walletType: WalletType.FREIGHTER,
+      connect: vi
+        .fn()
+        .mockResolvedValue(
+          err(SorokitErrorCode.WALLET_CONNECT_FAILED, "first failed"),
+        ),
+    });
+    const second = fakeAdapter({
+      walletType: WalletType.XBULL,
+      connect: vi
+        .fn()
+        .mockResolvedValue(
+          err(SorokitErrorCode.WALLET_CONNECT_FAILED, "second failed"),
+        ),
+    });
+
+    const result = await connectWithFallback([first, second]);
+
+    expect(result.status).toBe("error");
+    if (result.status === "error") {
+      expect(result.error.code).toBe(SorokitErrorCode.WALLET_CONNECT_FAILED);
+    }
+    expect(first.connect).toHaveBeenCalledOnce();
+    expect(second.connect).toHaveBeenCalledOnce();
+  });
+
+  it("returns an error when the adapter list is empty", async () => {
+    const result = await connectWithFallback([]);
+    expect(result.status).toBe("error");
+    if (result.status === "error") {
+      expect(result.error.code).toBe(SorokitErrorCode.WALLET_NOT_FOUND);
+    }
+  });
+
+  it("auto-orders adapters by installed availability", () => {
+    const unavailable = fakeAdapter({
+      walletType: WalletType.FREIGHTER,
+      isAvailable: () => false,
+    });
+    const available = fakeAdapter({
+      walletType: WalletType.XBULL,
+      isAvailable: () => true,
+    });
+
+    const ordered = orderAdaptersByAvailability([unavailable, available]);
+
+    expect(ordered[0].walletType).toBe(WalletType.XBULL);
+    expect(ordered[1].walletType).toBe(WalletType.FREIGHTER);
+  });
+
+  it("respects a user priority override over auto-ordering", async () => {
+    const freighter = fakeAdapter({
+      walletType: WalletType.FREIGHTER,
+      isAvailable: () => true,
+      connect: vi.fn().mockResolvedValue(ok(ACCOUNT_A)),
+    });
+    const xbull = fakeAdapter({
+      walletType: WalletType.XBULL,
+      isAvailable: () => true,
+      connect: vi.fn().mockResolvedValue(ok(ACCOUNT_B)),
+    });
+
+    const chain = createFallbackChain([freighter, xbull], {
+      priority: [WalletType.XBULL],
+    });
+    const result = await connectWithFallback(chain);
+
+    expect(result.status).toBe("ok");
+    if (result.status === "ok") {
+      expect(result.data.walletType).toBe(WalletType.XBULL);
+    }
+    expect(xbull.connect).toHaveBeenCalledOnce();
+    expect(freighter.connect).not.toHaveBeenCalled();
+  });
+
+  it("auto-orders by availability when no priority override is given", async () => {
+    const freighterUnavailable = fakeAdapter({
+      walletType: WalletType.FREIGHTER,
+      isAvailable: () => false,
+      connect: vi.fn().mockResolvedValue(ok(ACCOUNT_A)),
+    });
+    const xbullAvailable = fakeAdapter({
+      walletType: WalletType.XBULL,
+      isAvailable: () => true,
+      connect: vi.fn().mockResolvedValue(ok(ACCOUNT_B)),
+    });
+
+    const chain = createFallbackChain([
+      freighterUnavailable,
+      xbullAvailable,
+    ]);
+    const result = await connectWithFallback(chain);
+
+    expect(result.status).toBe("ok");
+    if (result.status === "ok") {
+      expect(result.data.walletType).toBe(WalletType.XBULL);
+    }
   });
 });
 

@@ -828,3 +828,19 @@ export type {
   VersionInfo,
   WalletVersionTarget,
 } from "./versionCheck";
+
+// ─── Adapter fallback and priority ordering (#1099) ───────────────────────────
+export {
+  connectWithFallback,
+  createFallbackChain,
+  orderAdaptersByAvailability,
+  resolveAdapterOrder,
+  DEFAULT_ADAPTER_PRIORITY,
+} from "./adapterFallback";
+export type {
+  AdapterFallbackOptions,
+  AdapterFallbackAttempt,
+  AdapterFallbackResult,
+  AdapterFallbackFailure,
+  FallbackChain,
+} from "./adapterFallback";
