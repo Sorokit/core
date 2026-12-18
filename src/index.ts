@@ -1416,9 +1416,9 @@ export {
 } from "./shared/validateToken";
 export type { TokenAsset } from "./shared/validateToken";
 
-// ─── Amount formatting (#616) ──────────────────────────────────────────────
-export { formatAmount, DEFAULT_ASSET_DECIMALS } from "./shared/amountFormatter";
-export type { FormatAmountOptions } from "./shared/amountFormatter";
+// ─── Amount formatting and parsing (#616, #1085) ───────────────────────────
+export { formatAmount, parseAmount, DEFAULT_ASSET_DECIMALS } from "./shared/amountFormatter";
+export type { FormatAmountOptions, ParseAmountOptions, ParsedAmount } from "./shared/amountFormatter";
 
 // ─── Asset registry (#614) ─────────────────────────────────────────────────
 export {
