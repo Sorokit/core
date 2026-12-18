@@ -4577,6 +4577,248 @@ describe("createTransactionBuilder — undo/redo (#139)", () => {
   });
 });
 
+// ─── Issue #1102 — Fluent Transaction Builder ─────────────────────────────────
+
+import {
+  FluentTransactionBuilder,
+  createFluentTransactionBuilder,
+} from "../transaction/fluentBuilder";
+
+describe("FluentTransactionBuilder (#1102)", () => {
+  const SOURCE =
+    "GBTABBLFJWSIJKGRVJMOV477L42GXCHFHGDUOCDMC7MXWASTPZKQNB25";
+  const DEST =
+    "GAAL6LIAG2FGFQTKMUNGLCSCAM722PPYRVK2PXEMC6KNRRWLCFTYQD7R";
+  const ISSUER =
+    "GAPUEDT4TZGUN64L4SAN4YE5JDGIYTEDQZXLJMYS4VTHOAT5OBLNCIFK";
+
+  beforeEach(() => {
+    mockLoadAccount.mockReset();
+    mockLoadAccount.mockResolvedValue({
+      accountId: () => SOURCE,
+      sequenceNumber: () => "1",
+      incrementSequenceNumber: () => {},
+      subentry_count: 0,
+      balances: [],
+    });
+    transactionBuilderInstances.length = 0;
+    mockAddOperation.mockReset();
+    mockAddMemo.mockReset();
+    mockSetTimeout.mockReset();
+    mockBuild.mockReset();
+  });
+
+  it("chains methods in any order and returns the builder instance", () => {
+    const builder = createFluentTransactionBuilder(networkConfig, SOURCE);
+
+    const returned = builder
+      .setFee("200")
+      .setTimeout(60)
+      .setMemo("hello")
+      .payment({ destination: DEST, amount: "10" });
+
+    expect(returned).toBe(builder);
+    expect(builder).toBeInstanceOf(FluentTransactionBuilder);
+  });
+
+  it("supports chaining in a different order without losing state", () => {
+    const builder = createFluentTransactionBuilder(networkConfig, SOURCE);
+
+    builder
+      .payment({ destination: DEST, amount: "10" })
+      .setMemo("order-1")
+      .setTimeout(30)
+      .setFee("150");
+
+    expect(builder.getOperations()).toHaveLength(1);
+    expect(builder.getMemo()).toBe("order-1");
+    expect(builder.getTimeout()).toBe(30);
+    expect(builder.getFee()).toBe("150");
+  });
+
+  it("operation helpers add the expected operations", () => {
+    const builder = createFluentTransactionBuilder(networkConfig, SOURCE);
+
+    builder
+      .payment({ destination: DEST, amount: "10" })
+      .createAccount({ destination: DEST, startingBalance: "2" })
+      .trustline({ assetCode: "USD", assetIssuer: ISSUER });
+
+    const ops = builder.getOperations();
+    expect(ops).toHaveLength(3);
+    expect(ops[0].type).toBe("payment");
+    expect(ops[1].type).toBe("createAccount");
+    expect(ops[2].type).toBe("trustline");
+  });
+
+  it("validates missing source at build time", async () => {
+    const builder = createFluentTransactionBuilder(networkConfig, "");
+    builder.payment({ destination: DEST, amount: "10" });
+
+    await expect(builder.build()).rejects.toThrow(/source/i);
+  });
+
+  it("validates invalid fee at build time", async () => {
+    const builder = createFluentTransactionBuilder(networkConfig, SOURCE);
+    builder.setFee("-5").payment({ destination: DEST, amount: "10" });
+
+    await expect(builder.build()).rejects.toThrow(/fee/i);
+  });
+
+  it("validates invalid destination at build time", async () => {
+    const builder = createFluentTransactionBuilder(networkConfig, SOURCE);
+    builder.payment({ destination: "not-a-valid-address", amount: "10" });
+
+    await expect(builder.build()).rejects.toThrow(/destination/i);
+  });
+
+  it("validates invalid amount at build time", async () => {
+    const builder = createFluentTransactionBuilder(networkConfig, SOURCE);
+    builder.payment({ destination: DEST, amount: "0" });
+
+    await expect(builder.build()).rejects.toThrow(/amount/i);
+  });
+
+  it("validates missing memo when memo is required", async () => {
+    const builder = createFluentTransactionBuilder(networkConfig, SOURCE, {
+      requireMemo: true,
+    });
+    builder.payment({ destination: DEST, amount: "10" });
+
+    await expect(builder.build()).rejects.toThrow(/memo/i);
+  });
+
+  it("builds a transaction when all inputs are valid", async () => {
+    const builder = createFluentTransactionBuilder(networkConfig, SOURCE);
+    builder
+      .setFee("200")
+      .setTimeout(60)
+      .setMemo("valid")
+      .payment({ destination: DEST, amount: "10" });
+
+    const tx = await builder.build();
+    expect(tx).toBeDefined();
+    expect(mockLoadAccount).toHaveBeenCalledWith(SOURCE);
+    expect(mockAddOperation).toHaveBeenCalled();
+  });
+});
+
+// ─── Issue #1103 — Clawback Operation Support ─────────────────────────────────
+
+import {
+  ClawbackBuilder,
+  createClawbackBuilder,
+} from "../transaction/clawback";
+
+describe("ClawbackBuilder (#1103)", () => {
+  const ISSUER =
+    "GAPUEDT4TZGUN64L4SAN4YE5JDGIYTEDQZXLJMYS4VTHOAT5OBLNCIFK";
+  const HOLDER =
+    "GAAL6LIAG2FGFQTKMUNGLCSCAM722PPYRVK2PXEMC6KNRRWLCFTYQD7R";
+  const OTHER_ISSUER =
+    "GBTABBLFJWSIJKGRVJMOV477L42GXCHFHGDUOCDMC7MXWASTPZKQNB25";
+
+  beforeEach(() => {
+    mockLoadAccount.mockReset();
+    mockLoadAccount.mockResolvedValue({
+      accountId: () => ISSUER,
+      sequenceNumber: () => "1",
+      incrementSequenceNumber: () => {},
+      subentry_count: 0,
+      balances: [],
+    });
+    transactionBuilderInstances.length = 0;
+    mockAddOperation.mockReset();
+    mockBuild.mockReset();
+  });
+
+  it("builds a clawback operation with the issuer key", async () => {
+    const builder = createClawbackBuilder(networkConfig, ISSUER);
+    builder.clawback({
+      assetCode: "USD",
+      assetIssuer: ISSUER,
+      from: HOLDER,
+      amount: "10",
+    });
+
+    const tx = await builder.build();
+    expect(tx).toBeDefined();
+    expect(mockAddOperation).toHaveBeenCalled();
+  });
+
+  it("rejects when the signing key is not the asset issuer", async () => {
+    const builder = createClawbackBuilder(networkConfig, OTHER_ISSUER);
+    builder.clawback({
+      assetCode: "USD",
+      assetIssuer: ISSUER,
+      from: HOLDER,
+      amount: "10",
+    });
+
+    await expect(builder.build()).rejects.toThrow(/issuer/i);
+  });
+
+  it("rejects when amount exceeds holder balance", async () => {
+    const builder = createClawbackBuilder(networkConfig, ISSUER);
+    builder.setHolderBalance(HOLDER, "5");
+    builder.clawback({
+      assetCode: "USD",
+      assetIssuer: ISSUER,
+      from: HOLDER,
+      amount: "10",
+    });
+
+    await expect(builder.build()).rejects.toThrow(/balance/i);
+  });
+
+  it("succeeds with valid inputs and tracks clawed-back amounts", async () => {
+    const builder = createClawbackBuilder(networkConfig, ISSUER);
+    builder.setHolderBalance(HOLDER, "100");
+    builder.clawback({
+      assetCode: "USD",
+      assetIssuer: ISSUER,
+      from: HOLDER,
+      amount: "25",
+    });
+
+    const tx = await builder.build();
+    expect(tx).toBeDefined();
+
+    const history = builder.getClawbackHistory();
+    expect(history).toHaveLength(1);
+    expect(history[0].amount).toBe("25");
+    expect(history[0].from).toBe(HOLDER);
+    expect(builder.getTotalClawedBack()).toBe("25");
+  });
+
+  it("accumulates totals across multiple clawbacks", async () => {
+    const builder = createClawbackBuilder(networkConfig, ISSUER);
+    builder.setHolderBalance(HOLDER, "100");
+    builder
+      .clawback({
+        assetCode: "USD",
+        assetIssuer: ISSUER,
+        from: HOLDER,
+        amount: "10",
+      })
+      .clawback({
+        assetCode: "USD",
+        assetIssuer: ISSUER,
+        from: HOLDER,
+        amount: "15",
+      });
+
+    await builder.build();
+    expect(builder.getClawbackHistory()).toHaveLength(2);
+    expect(builder.getTotalClawedBack()).toBe("25");
+  });
+
+  it("ClawbackBuilder is exported and constructible", () => {
+    const builder = new ClawbackBuilder(networkConfig, ISSUER);
+    expect(builder).toBeInstanceOf(ClawbackBuilder);
+  });
+});
+
 describe("transaction streaming retry with exponential backoff", () => {
   beforeEach(() => {
     transactionSleepMockState.sleepCalls.length = 0;

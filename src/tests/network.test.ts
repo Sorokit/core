@@ -534,6 +534,88 @@ describe("NetworkSwitcher", () => {
   });
 });
 
+import {
+  RateLimitTracker,
+  parseRateLimitHeaders,
+} from "../network/rateLimitTracking";
+
+describe("network/rateLimitTracking (#1100)", () => {
+  it("parses RateLimit-Remaining header from response headers", () => {
+    const headers = new Headers({
+      "RateLimit-Remaining": "42",
+      "RateLimit-Limit": "100",
+    });
+    const parsed = parseRateLimitHeaders(headers);
+    expect(parsed.remaining).toBe(42);
+    expect(parsed.limit).toBe(100);
+  });
+
+  it("returns nulls when rate limit headers are absent", () => {
+    const parsed = parseRateLimitHeaders(new Headers());
+    expect(parsed.remaining).toBeNull();
+    expect(parsed.limit).toBeNull();
+  });
+
+  it("tracks quota and decrements across requests", () => {
+    const tracker = new RateLimitTracker();
+    tracker.recordResponse("https://horizon.test", new Headers({ "RateLimit-Remaining": "50" }));
+    expect(tracker.getQuota("https://horizon.test")?.remaining).toBe(50);
+    tracker.recordRequest("https://horizon.test");
+    expect(tracker.getQuota("https://horizon.test")?.remaining).toBe(49);
+    tracker.recordRequest("https://horizon.test");
+    expect(tracker.getQuota("https://horizon.test")?.remaining).toBe(48);
+  });
+
+  it("triggers backoff when remaining quota drops below the default 10% threshold", async () => {
+    const sleep = vi.fn(async () => {});
+    const tracker = new RateLimitTracker({ sleep });
+    tracker.recordResponse(
+      "https://horizon.test",
+      new Headers({ "RateLimit-Remaining": "5", "RateLimit-Limit": "100" }),
+    );
+    await tracker.waitIfNeeded("https://horizon.test");
+    expect(sleep).toHaveBeenCalledTimes(1);
+    expect(sleep.mock.calls[0][0]).toBeGreaterThan(0);
+  });
+
+  it("does not back off when quota is healthy", async () => {
+    const sleep = vi.fn(async () => {});
+    const tracker = new RateLimitTracker({ sleep });
+    tracker.recordResponse(
+      "https://horizon.test",
+      new Headers({ "RateLimit-Remaining": "80", "RateLimit-Limit": "100" }),
+    );
+    await tracker.waitIfNeeded("https://horizon.test");
+    expect(sleep).not.toHaveBeenCalled();
+  });
+
+  it("supports custom thresholds", async () => {
+    const sleep = vi.fn(async () => {});
+    const tracker = new RateLimitTracker({ sleep, thresholdRatio: 0.5 });
+    tracker.recordResponse(
+      "https://horizon.test",
+      new Headers({ "RateLimit-Remaining": "40", "RateLimit-Limit": "100" }),
+    );
+    await tracker.waitIfNeeded("https://horizon.test");
+    expect(sleep).toHaveBeenCalledTimes(1);
+  });
+
+  it("isolates quota state per endpoint", () => {
+    const tracker = new RateLimitTracker();
+    tracker.recordResponse("https://horizon.test", new Headers({ "RateLimit-Remaining": "10" }));
+    tracker.recordResponse("https://rpc.test", new Headers({ "RateLimit-Remaining": "90" }));
+    expect(tracker.getQuota("https://horizon.test")?.remaining).toBe(10);
+    expect(tracker.getQuota("https://rpc.test")?.remaining).toBe(90);
+  });
+
+  it("resets quota state for an endpoint", () => {
+    const tracker = new RateLimitTracker();
+    tracker.recordResponse("https://horizon.test", new Headers({ "RateLimit-Remaining": "10" }));
+    tracker.reset("https://horizon.test");
+    expect(tracker.getQuota("https://horizon.test")).toBeNull();
+  });
+});
+
 describe("checkNetworkHealth independent per-endpoint timeouts", () => {
   const hanging = (_url: unknown, init?: { signal?: AbortSignal }) =>
     new Promise((_resolve, reject) => {
