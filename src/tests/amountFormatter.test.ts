@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatAmount, DEFAULT_ASSET_DECIMALS } from "../shared/amountFormatter";
+import { formatAmount, parseAmount, DEFAULT_ASSET_DECIMALS } from "../shared/amountFormatter";
 import { MAX_STROOPS } from "../shared/amountValidation";
 
 describe("formatAmount", () => {
@@ -153,5 +153,105 @@ describe("formatAmount", () => {
 
   it("DEFAULT_ASSET_DECIMALS matches Stellar's stroop precision", () => {
     expect(DEFAULT_ASSET_DECIMALS).toBe(7);
+  });
+});
+
+describe("parseAmount", () => {
+  it("converts a plain decimal string to stroops by default", () => {
+    const result = parseAmount("100.00");
+    expect(result.status).toBe("ok");
+    if (result.status === "ok") {
+      expect(result.data.raw).toBe("1000000000");
+      expect(result.data.precisionLost).toBe(false);
+    }
+  });
+
+  it("round-trips with formatAmount for a whole-number amount", () => {
+    const formatted = formatAmount("1000000000");
+    expect(formatted.status).toBe("ok");
+    if (formatted.status !== "ok") return;
+    const parsed = parseAmount(formatted.data.replace(/,/g, ""));
+    expect(parsed.status).toBe("ok");
+    if (parsed.status === "ok") expect(parsed.data.raw).toBe("1000000000");
+  });
+
+  it("parses a decimal with no fractional part", () => {
+    const result = parseAmount("42");
+    expect(result.status).toBe("ok");
+    if (result.status === "ok") expect(result.data.raw).toBe("420000000");
+  });
+
+  it("parses a German-locale decimal separator", () => {
+    const result = parseAmount("100,00", { locale: "de-DE" });
+    expect(result.status).toBe("ok");
+    if (result.status === "ok") expect(result.data.raw).toBe("1000000000");
+  });
+
+  it("strips the English thousands grouping separator", () => {
+    const result = parseAmount("1,234.56");
+    expect(result.status).toBe("ok");
+    if (result.status === "ok") expect(result.data.raw).toBe("12345600000");
+  });
+
+  it("strips the German thousands grouping separator", () => {
+    const result = parseAmount("1.234,56", { locale: "de-DE" });
+    expect(result.status).toBe("ok");
+    if (result.status === "ok") expect(result.data.raw).toBe("12345600000");
+  });
+
+  it("reports precisionLost and rounds half-up when input exceeds target decimals", () => {
+    const result = parseAmount("1.23456789", { decimals: 7 });
+    expect(result.status).toBe("ok");
+    if (result.status === "ok") {
+      expect(result.data.precisionLost).toBe(true);
+      expect(result.data.raw).toBe("12345679"); // rounded from ...6789 at 7 decimals
+    }
+  });
+
+  it("does not report precisionLost when input fits exactly within target decimals", () => {
+    const result = parseAmount("1.2345678", { decimals: 7 });
+    expect(result.status).toBe("ok");
+    if (result.status === "ok") expect(result.data.precisionLost).toBe(false);
+  });
+
+  it("propagates a rounding carry into the whole part", () => {
+    const result = parseAmount("0.99999995", { decimals: 7 });
+    expect(result.status).toBe("ok");
+    if (result.status === "ok") {
+      expect(result.data.precisionLost).toBe(true);
+      expect(result.data.raw).toBe("10000000"); // 1.0000000 in stroops
+    }
+  });
+
+  it("preserves a negative sign", () => {
+    const result = parseAmount("-5.5");
+    expect(result.status).toBe("ok");
+    if (result.status === "ok") expect(result.data.raw).toBe("-55000000");
+  });
+
+  it("supports a configurable decimals precision for non-XLM tokens", () => {
+    const result = parseAmount("1.5", { decimals: 2 });
+    expect(result.status).toBe("ok");
+    if (result.status === "ok") expect(result.data.raw).toBe("150");
+  });
+
+  it("rejects an empty string", () => {
+    const result = parseAmount("");
+    expect(result.status).toBe("error");
+  });
+
+  it("rejects a non-numeric string", () => {
+    const result = parseAmount("not-a-number");
+    expect(result.status).toBe("error");
+  });
+
+  it("rejects an invalid locale", () => {
+    const result = parseAmount("100.00", { locale: "not-a-locale!!" });
+    expect(result.status).toBe("error");
+  });
+
+  it("rejects an out-of-range decimals value", () => {
+    const result = parseAmount("100.00", { decimals: 21 });
+    expect(result.status).toBe("error");
   });
 });

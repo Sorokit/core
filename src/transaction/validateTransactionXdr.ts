@@ -50,15 +50,22 @@ export interface ValidationRules {
    * per-transaction cap).
    */
   maxOperationCount?: number;
+  /**
+   * Warn when XDR size exceeds this many bytes/chars. Default: 50_000 (50 KB),
+   * giving room before the ~100 KB SDK budget / ~104,000-byte network hard limit.
+   */
+  warnXdrLength?: number;
 }
 
 export const DEFAULT_VALIDATION_RULES: Required<
-  Pick<ValidationRules, "maxFeePerOpStroops" | "minFeeStroops" | "maxXdrLength" | "maxOperationCount">
+  Pick<ValidationRules, "maxFeePerOpStroops" | "minFeeStroops" | "maxXdrLength" | "maxOperationCount" | "warnXdrLength">
 > = {
   maxFeePerOpStroops: 1_000_000,
   minFeeStroops: 100,
+  // Stellar envelope hard limit is ~104,000 bytes; 100 KB is the SDK budget.
   maxXdrLength: 100_000,
   maxOperationCount: 100,
+  warnXdrLength: 50_000,
 };
 
 function isValidStellarAddress(addr: unknown): addr is string {
@@ -85,6 +92,14 @@ function isPositiveAmount(amount: unknown): boolean {
  *
  * Never throws — every problem surfaces as a finding.
  */
+function xdrSizeOptimizationTips(operationCount: number): string {
+  return (
+    "Optimization tips: reduce operations (batch/split transactions); " +
+    "use a hash memo instead of a long text memo (saves up to 28 bytes); " +
+    "remove unused data entries/signers; split into multiple smaller transactions."
+  );
+}
+
 export function validateTransactionXdr(
   xdr: string,
   rules: ValidationRules,
@@ -94,16 +109,21 @@ export function validateTransactionXdr(
   const minFee = rules.minFeeStroops ?? DEFAULT_VALIDATION_RULES.minFeeStroops;
   const maxXdrLength = rules.maxXdrLength ?? DEFAULT_VALIDATION_RULES.maxXdrLength;
   const maxOperationCount = rules.maxOperationCount ?? DEFAULT_VALIDATION_RULES.maxOperationCount;
+  const warnXdrLength = rules.warnXdrLength ?? DEFAULT_VALIDATION_RULES.warnXdrLength;
 
   // ── Size limit (#838) ───────────────────────────────────────────────────
   // Reject oversized envelopes before attempting to parse them at all, so
   // an attacker cannot spend CPU/memory on XDR decoding just by sending a
   // very large payload.
   if (typeof xdr !== "string" || xdr.length > maxXdrLength) {
+    const actual = typeof xdr === "string" ? xdr.length : 0;
+    const pct = maxXdrLength > 0 ? ((actual / maxXdrLength) * 100).toFixed(1) : "100.0";
     findings.push({
       severity: "error",
       code: "XDR_TOO_LARGE",
-      message: `XDR length (${typeof xdr === "string" ? xdr.length : 0} chars) exceeds the maximum of ${maxXdrLength} chars.`,
+      message:
+        `XDR size ${actual} bytes exceeds limit ${maxXdrLength} bytes (${pct}% of budget; warning threshold ${warnXdrLength} bytes). ` +
+        `Stellar network hard limit is ~104,000 bytes. ${xdrSizeOptimizationTips(0)}`,
     });
     return ok({
       valid: false,
@@ -112,6 +132,17 @@ export function validateTransactionXdr(
       errors: findings,
       operationCount: 0,
       fee: null,
+    });
+  }
+
+  if (xdr.length > warnXdrLength) {
+    const pct = ((xdr.length / maxXdrLength) * 100).toFixed(1);
+    findings.push({
+      severity: "warning",
+      code: "XDR_SIZE_LARGE",
+      message:
+        `XDR size ${xdr.length} bytes is above warning threshold ${warnXdrLength} bytes ` +
+        `(limit ${maxXdrLength} bytes, ${pct}% of budget). ${xdrSizeOptimizationTips(0)}`,
     });
   }
 

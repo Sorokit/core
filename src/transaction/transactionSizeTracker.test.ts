@@ -3,7 +3,10 @@ import {
   MAX_OPERATIONS,
   RECOMMENDED_MAX_OPERATIONS,
   RECOMMENDED_MAX_BYTES,
+  MAX_XDR_BYTES,
+  XDR_WARNING_BYTES,
   TransactionSizeTracker,
+  assessTransactionXdrSize,
 } from "./transactionSizeTracker";
 
 function makeLogger() {
@@ -63,13 +66,21 @@ describe("TransactionSizeTracker (#858)", () => {
 
   it("warns when the estimated size crosses the recommended byte threshold", () => {
     const logger = makeLogger();
-    const tracker = new TransactionSizeTracker({ logger, recommendedMaxBytes: 500 });
+    const tracker = new TransactionSizeTracker({ logger, recommendedMaxBytes: 500, maxBytes: 2000 });
 
     const first = tracker.addOperation("manageData", { value: "x".repeat(100) });
     expect(first.warnings).toHaveLength(0);
 
     const second = tracker.addOperation("manageData", { value: "x".repeat(600) });
-    expect(second.warnings.some((w) => w.code === "ESTIMATED_SIZE_ABOVE_RECOMMENDED")).toBe(true);
+    const warning = second.warnings.find((w) => w.code === "ESTIMATED_SIZE_ABOVE_RECOMMENDED");
+    expect(warning).toBeDefined();
+    expect(warning?.actualBytes).toBeGreaterThan(500);
+    expect(warning?.limitBytes).toBe(2000);
+    expect(warning?.percentOfBudget).toBeGreaterThan(0);
+    expect(warning?.message).toContain("bytes");
+    expect(warning?.message).toContain("limit 2000 bytes");
+    expect(warning?.message).toContain("% of budget");
+    expect(warning?.message).toContain("Optimization tips");
   });
 
   it("does not repeat the same warning code once it has already fired", () => {
@@ -117,6 +128,40 @@ describe("TransactionSizeTracker (#858)", () => {
   it("exposes the documented default thresholds", () => {
     expect(MAX_OPERATIONS).toBe(100);
     expect(RECOMMENDED_MAX_OPERATIONS).toBeLessThan(MAX_OPERATIONS);
-    expect(RECOMMENDED_MAX_BYTES).toBeGreaterThan(0);
+    expect(RECOMMENDED_MAX_BYTES).toBe(XDR_WARNING_BYTES);
+    expect(XDR_WARNING_BYTES).toBe(50 * 1024);
+    expect(MAX_XDR_BYTES).toBe(100 * 1024);
+  });
+
+  it("emits an over-limit size warning with actual/limit/percent and optimization tips", () => {
+    const logger = makeLogger();
+    const tracker = new TransactionSizeTracker({ logger, recommendedMaxBytes: 200, maxBytes: 400 });
+
+    const snap = tracker.addOperation("manageData", { value: "x".repeat(500) });
+    const warning = snap.warnings.find((w) => w.code === "ESTIMATED_SIZE_EXCEEDS_LIMIT");
+    expect(warning).toBeDefined();
+    expect(warning?.actualBytes).toBeGreaterThan(400);
+    expect(warning?.limitBytes).toBe(400);
+    expect(warning?.percentOfBudget).toBeGreaterThan(100);
+    expect(warning?.message).toContain("104,000 bytes");
+    expect(warning?.message).toContain("hash memo");
+  });
+
+  it("assessTransactionXdrSize reports actual size, limit, percent and tips", () => {
+    const small = assessTransactionXdrSize("AAAA", { limitBytes: 100, warningBytes: 50 });
+    expect(small.actualBytes).toBe(4);
+    expect(small.limitBytes).toBe(100);
+    expect(small.percentOfBudget).toBe(4);
+    expect(small.overWarning).toBe(false);
+    expect(small.overLimit).toBe(false);
+    expect(small.message).toContain("Within budget");
+
+    const big = assessTransactionXdrSize("x".repeat(120), { limitBytes: 100, warningBytes: 50, operationCount: 2, hasTextMemo: true });
+    expect(big.overLimit).toBe(true);
+    expect(big.percentOfBudget).toBe(120);
+    expect(big.message).toContain("actual");
+    expect(big.message).toContain("limit 100 bytes");
+    expect(big.message).toContain("hash memo");
+    expect(big.message).toContain("Optimization tips");
   });
 });

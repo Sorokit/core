@@ -250,14 +250,19 @@ export {
 export {
   TransactionSizeTracker,
   createTransactionSizeTracker,
+  assessTransactionXdrSize,
   MAX_OPERATIONS,
   RECOMMENDED_MAX_OPERATIONS,
   RECOMMENDED_MAX_BYTES,
+  MAX_XDR_BYTES,
+  XDR_WARNING_BYTES,
 } from "./transactionSizeTracker";
 export type {
   TransactionSizeWarning,
+  TransactionSizeWarningCode,
   TransactionSizeSnapshot,
   TransactionSizeTrackerOptions,
+  XdrSizeAssessment,
 } from "./transactionSizeTracker";
 export { validateTransactionOffline } from "./validateTransactionOffline";
 export type {
@@ -279,6 +284,8 @@ export type {
   TransactionOperation,
   SetMemoOptions,
 } from "./transactionBuilder";
+export { createTransactionBuilderSchema, validateTransactionBuilder, validateTransactionOperations } from "./builderValidation";
+export type { TransactionBuilderFieldRule, TransactionBuilderSchema, TransactionBuilderValidationIssue } from "./builderValidation";
 export type {
   TransactionResult,
   TransactionStatus,
@@ -797,27 +804,13 @@ export {
 } from "./multiSigCoordinator";
 export type { SignatureCollectionProgress } from "./multiSigCoordinator";
 
-// ─── Rate-limited batch submission (#1092) ───────────────────────────────────
+// ─── Transaction confirmation polling (#973) ──────────────────────────────────
 export {
-  submitBatchWithRateLimit,
-  submitTransactionBatch,
-  BatchSubmitRunner,
-  createBatchSubmitRunner,
-  computeBatchRetryDelay,
-  isRetryableSubmitError,
-  isRetryableSubmitFailure,
-  resolveBatchSubmitIntervalMs,
-  DEFAULT_BATCH_SUBMISSIONS_PER_SECOND,
-  DEFAULT_BATCH_MAX_RETRIES,
-  DEFAULT_BATCH_RETRY_BACKOFF_MS,
-  MAX_BATCH_SUBMIT_SIZE,
-} from "./batchSubmit";
-export type {
-  BatchSubmitItem,
-  BatchSubmitItemStatus,
-  BatchSubmitItemResult,
-  BatchSubmitProgress,
-  BatchSubmitReport,
-  BatchSubmitConfig,
-  BatchSubmitHandle,
-} from "./batchSubmit";
+  waitForTransaction,
+  DEFAULT_POLL_TIMEOUT_MS,
+  DEFAULT_POLL_INTERVAL_MS,
+} from "./polling";
+export type { WaitForTransactionOptions } from "./polling";
+
+// ─── Transaction sponsorship builder (#974) ───────────────────────────────────
+export { sponsorTransaction, sponsorOperation } from "./sponsorshipBuilder";

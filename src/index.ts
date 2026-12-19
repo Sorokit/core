@@ -267,6 +267,8 @@ export { RateLimitRuleType } from "./wallet/throttlingTypes";
 
 // ─── Network ──────────────────────────────────────────────────────────────────
 export type { NetworkType } from "./network/config";
+export { createConcurrencyLimiter } from "./network/concurrencyLimiter";
+export type { ConcurrencyLimiter } from "./network/concurrencyLimiter";
 export { resolveNetwork } from "./network/resolveNetwork";
 export type { NetworkOverrides } from "./network/resolveNetwork";
 export type {
@@ -294,6 +296,8 @@ export type {
   RateLimitState,
   RateLimitedResponse,
 } from "./network";
+export { createConnectionStateMachine } from "./wallet/connectionStateMachine";
+export type { WalletConnectionState, WalletConnectionEvent, WalletConnectionStateChange, WalletConnectionStateMachine } from "./wallet/connectionStateMachine";
 export {
   MemoryCursorStore,
   LocalStorageCursorStore,
@@ -326,6 +330,8 @@ export type {
   EventSourceLike,
   EventSourceFactory,
 } from "./network";
+export { RateLimitTracker, createRateLimitTracker, executeWithTimeout } from "./network";
+export type { RateLimitUsage, RateLimitTrackerOptions } from "./network";
 export { setConnectionPool, getConnectionPool } from "./shared/serverFactory";
 
 // ─── Circuit breaker (#186) ────────────────────────────────────────────────────
@@ -476,6 +482,25 @@ export {
   usdtAsset,
   eurcAsset,
 } from "./transaction";
+export { createTransactionBuilderSchema, validateTransactionBuilder, validateTransactionOperations } from "./transaction/builderValidation";
+export type { TransactionBuilderFieldRule, TransactionBuilderSchema, TransactionBuilderValidationIssue } from "./transaction/builderValidation";
+export {
+  TransactionSizeTracker,
+  createTransactionSizeTracker,
+  assessTransactionXdrSize,
+  MAX_OPERATIONS,
+  RECOMMENDED_MAX_OPERATIONS,
+  RECOMMENDED_MAX_BYTES,
+  MAX_XDR_BYTES,
+  XDR_WARNING_BYTES,
+} from "./transaction/transactionSizeTracker";
+export type {
+  TransactionSizeWarning,
+  TransactionSizeWarningCode,
+  TransactionSizeSnapshot,
+  TransactionSizeTrackerOptions,
+  XdrSizeAssessment,
+} from "./transaction/transactionSizeTracker";
 export type { SorokitMemo } from "./transaction";
 export type {
   TransactionValidationFinding,
@@ -944,6 +969,8 @@ export {
   serializeCustomType,
 } from "./soroban/contractEncoding";
 export { validateContractData } from "./soroban";
+export { createInvocationLogger } from "./soroban/invocationLogger";
+export type { InvocationLogger, InvocationLoggerOptions, InvocationLogEntry, InvocationStatus } from "./soroban/invocationLogger";
 export {
   classifySorobanRpcError,
   extractRpcErrorMessage,
@@ -1388,9 +1415,9 @@ export {
 } from "./shared/validateToken";
 export type { TokenAsset } from "./shared/validateToken";
 
-// ─── Amount formatting (#616) ──────────────────────────────────────────────
-export { formatAmount, DEFAULT_ASSET_DECIMALS } from "./shared/amountFormatter";
-export type { FormatAmountOptions } from "./shared/amountFormatter";
+// ─── Amount formatting and parsing (#616, #1085) ───────────────────────────
+export { formatAmount, parseAmount, DEFAULT_ASSET_DECIMALS } from "./shared/amountFormatter";
+export type { FormatAmountOptions, ParseAmountOptions, ParsedAmount } from "./shared/amountFormatter";
 
 // ─── Asset registry (#614) ─────────────────────────────────────────────────
 export {
@@ -2277,88 +2304,53 @@ export type { AssetCreationStep, AssetIssuingPreset } from "./account/assetCreat
 export { createOperationDebugger } from "./shared/operationDebug";
 export type { OperationDebugger } from "./shared/operationDebug";
 
-// ─── Horizon error mapping (#913) & RPC error mapping (#914) ─────────────────
-export { mapHorizonError, mapRpcError } from "./shared/errorMapping";
-
-// ─── Offer Manager (#1090) ────────────────────────────────────────────────────
+// ─── Request deduplication (#971) ─────────────────────────────────────────────
 export {
-  OfferManager,
-  createOfferManager,
-} from "./utility/offerManager";
-export type {
-  OfferAsset,
-  TrackedOffer,
-  OfferPortfolioSummary,
-  OfferManagerConfig,
-  AddOfferOptions,
-  RefreshResult,
-  RebalanceResult,
-} from "./utility/offerManager";
+  RequestDeduplicator,
+  createDeduplicator,
+  buildRequestKey,
+} from "./network";
+export type { DeduplicationStats } from "./network";
 
-// ─── Trustline Manager (#1091) ────────────────────────────────────────────────
-export {
-  TrustlineManager as UtilityTrustlineManager,
-  createTrustlineManager as createUtilityTrustlineManager,
-  TRUSTLINE_MINIMUM_RECOMMENDED_LIMIT,
-  TRUSTLINE_DEFAULT_RECOMMENDED_LIMIT,
-} from "./utility/trustlineManager";
-export type {
-  TrustlineAsset,
-  TrustlineWarningCode,
-  TrustlineWarning,
-  TrustlineCreationCheck,
-  TrustlineRemovalCheck,
-  TrustlineAuditEntry,
-  TrustlineAuditReport,
-  TrustlineManagerConfig,
-} from "./utility/trustlineManager";
+// ─── Event-invalidated cache (#972) ───────────────────────────────────────────
+export { EventSmartCache, createEventSmartCache } from "./performance/smartCache";
+export type { EventCacheStats } from "./performance/smartCache";
 
-// ─── Rate-limited batch submission (#1092) ────────────────────────────────────
+// ─── Transaction polling (#973) & sponsorship builder (#974) ──────────────────
 export {
-  submitBatchWithRateLimit,
-  submitTransactionBatch,
-  BatchSubmitRunner,
-  createBatchSubmitRunner,
-  computeBatchRetryDelay,
-  isRetryableSubmitError,
-  isRetryableSubmitFailure,
-  resolveBatchSubmitIntervalMs,
-  DEFAULT_BATCH_SUBMISSIONS_PER_SECOND,
-  DEFAULT_BATCH_MAX_RETRIES,
-  DEFAULT_BATCH_RETRY_BACKOFF_MS,
-  MAX_BATCH_SUBMIT_SIZE,
-} from "./transaction/batchSubmit";
-export type {
-  BatchSubmitItem,
-  BatchSubmitItemStatus,
-  BatchSubmitItemResult,
-  BatchSubmitProgress,
-  BatchSubmitReport,
-  BatchSubmitConfig,
-  BatchSubmitHandle,
-} from "./transaction/batchSubmit";
+  waitForTransaction,
+  DEFAULT_POLL_TIMEOUT_MS,
+  DEFAULT_POLL_INTERVAL_MS,
+  sponsorTransaction,
+  sponsorOperation,
+} from "./transaction";
+export type { WaitForTransactionOptions } from "./transaction";
 
-// ─── Account funding automation (#1093) ──────────────────────────────────────
+// ─── Wallet State Manager & Version Check (#1005, #1006) ─────────────────────
 export {
-  AccountFundingManager,
-  createAccountFundingManager,
-  createFriendbotProvider,
-  createCustomFunderProvider,
-  friendbotUrlForNetwork,
-  FRIENDBOT_TESTNET_URL,
-  FRIENDBOT_FUTURENET_URL,
-  DEFAULT_FUNDING_CONFIRMATION_TIMEOUT_MS,
-  DEFAULT_FUNDING_POLL_INTERVAL_MS,
-  DEFAULT_FUNDING_HISTORY_LIMIT,
-} from "./utility/accountFunding";
+  saveWalletState,
+  loadWalletState,
+  clearWalletState,
+  WalletStateManager,
+  createWalletStateManager,
+  DEFAULT_STATE_KEY,
+  checkWalletVersion,
+  compareSemver,
+  MINIMUM_WALLET_VERSIONS,
+  WALLET_UPGRADE_URLS,
+} from "./wallet";
 export type {
-  FundingNetwork,
-  ProviderFundOutcome,
-  FundingProvider,
-  CustomFunderConfig,
-  FundingAttemptRecord,
-  FundingHistoryEntry,
-  FundAccountResult,
-  FundAccountOptions,
-  AccountFundingConfig,
-} from "./utility/accountFunding";
+  StateManagerOptions,
+  VersionInfo,
+  WalletVersionTarget,
+} from "./wallet";
+
+// ─── Transaction Comparator (#1003) ──────────────────────────────────────────
+export {
+  compareTxs,
+} from "./utilities/transactionComparator";
+export type {
+  ComparisonResult,
+  OperationDiff as TransactionDiffItem,
+  TransactionSummary,
+} from "./utilities/transactionComparator";
