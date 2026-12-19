@@ -7,6 +7,29 @@ This guide shows the most common patterns side by side. The main differences are
 
 ---
 
+## API Mapping
+
+| `stellar-sdk`                                                          | `sorokit-core`                                                |
+|---------------------------------------------------------------------- |----------------------------------------------------------------|
+| `new Server(horizonUrl)`                                               | `createSorokitClient({ network })`                              |
+| `server.loadAccount(publicKey)`                                        | `client.account.get(publicKey)`                                 |
+| `account.balances` (manual filtering)                                  | `client.account.getBalances(publicKey)` / `getAssetBalances(...)` |
+| `new TransactionBuilder(...).addOperation(Operation.payment(...))`     | `client.transaction.buildPayment(sourceKey, params)`             |
+| `new TransactionBuilder(...).addOperation(Operation.createAccount(...))` | `client.transaction.buildCreateAccount(sourceKey, params)`     |
+| `new TransactionBuilder(...).addOperation(Operation.changeTrust(...))` | `client.transaction.buildTrustline(sourceKey, params)`           |
+| `server.submitTransaction(tx)`                                          | `client.transaction.submit(signedXdr)`                          |
+| `server.getTransaction(hash)`                                          | `client.transaction.getStatus(hash)`                             |
+| `server.fetchBaseFee()`                                                | `client.transaction.estimateFee({ kind: "payment", ... })`       |
+| `server.accounts().accountId(publicKey).stream(...)`                   | `for await (const r of client.account.stream(publicKey))`        |
+| `server.transactions().forAccount(publicKey).stream(...)`              | `for await (const r of client.transaction.stream(publicKey))`    |
+| `new SorobanRpc.Server(rpcUrl)` + `simulateTransaction`                | `client.soroban.simulate(transactionXdr)`                        |
+| `rpc.prepareTransaction(tx)`                                           | `client.soroban.prepare(params)`                                 |
+| `rpc.sendTransaction(prepared)` + poll `getTransaction`                | `client.soroban.invoke(...)` or `client.soroban.execute(signedXdr)` |
+| wallet-extension-specific signing code per wallet                      | `client.wallet.connect(adapter)` / `client.wallet.signTransaction(adapter, input)` |
+| `try { ... } catch (e) { ... }`                                        | `if (result.status === "error") { /* handle result.error */ }`  |
+
+---
+
 ## Setup
 
 **stellar-sdk**
@@ -327,3 +350,36 @@ ac.abort();
 | Balances | `account.balances` array, untyped strings | `AssetBalance[]` with `assetCode`, `balanceFloat`, etc. |
 | Streaming | EventSource / callback | async generator + `AbortController` |
 | Testing | mock `Server` manually | `createMockClient()` from `sorokit-core/testing` |
+
+---
+
+## Phased Migration Strategy
+
+You don't need to migrate a whole codebase in one pass:
+
+1. **New code first.** Write any new Stellar integration against `sorokit-core`. It coexists fine with existing `stellar-sdk` code in the same project.
+2. **Migrate by concern, lowest risk first.** Account reads (no signing involved) → transaction building/submission → Soroban calls → wallet connection last (usually touches the most UI code).
+3. **Wrap before rewriting** a deeply embedded, risky-to-change function: translate its throw/catch into a `SorokitResult`-shaped return at the boundary first, so callers adopt the new error-handling pattern before the implementation underneath changes.
+4. **Drop direct `stellar-sdk` imports last**, once every call site goes through `sorokit-core`. `stellar-sdk` stays a transitive dependency either way.
+
+---
+
+## Troubleshooting
+
+**"My `try/catch` around a `sorokit-core` call never catches anything, even on a failure."**
+That's expected — check `result.status === "error"` instead. A `sorokit-core` function only throws for a genuine bug (e.g. a malformed config object), never for an expected failure like a missing account or a down network.
+
+**"`result.error.code` isn't one of the ones shown above."**
+The full list lives in `SorokitErrorCode` (exported from `sorokit-core`). Not every operation can produce every code — check the specific function's return type or the error-codes section of the API reference for which ones apply.
+
+**"TypeScript won't narrow `result.data`'s type after I check `result.status`."**
+Check `result.status === "ok"` directly in an `if` (or `switch`). Narrowing only works on that exact comparison — storing it in a separate boolean (`const ok = result.status === "ok"`) and branching on that loses the type narrowing.
+
+**"`client.transaction.submit` returned `status: "ok"` but I don't see the transaction's effects."**
+Confirm you're querying the same network (`mainnet` vs `testnet` vs `futurenet`) the client was created with. This is the most common mistake when migrating code that previously hardcoded a Horizon URL for one network.
+
+**"Where did `BASE_FEE` go?"**
+You don't need it — `buildPayment`/`buildCreateAccount`/`buildTrustline` pick a network-appropriate fee automatically (see the fee table in the main [README](../README.md#transaction)). Use `client.transaction.estimateFee(...)` if you need the number ahead of building.
+
+**"I'm migrating incrementally — can `stellar-sdk` and `sorokit-core` code coexist in the same project?"**
+Yes. `sorokit-core` depends on `stellar-sdk` internally but doesn't require you to remove direct `stellar-sdk` usage elsewhere. Migrate call sites at your own pace (see the phased approach above: accounts and reads first, since they carry no signing risk; wallet connection last, since it usually touches the most UI code).
