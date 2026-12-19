@@ -256,6 +256,7 @@ export {
   RECOMMENDED_MAX_BYTES,
   MAX_XDR_BYTES,
   XDR_WARNING_BYTES,
+  assessTransactionXdrSize,
 } from "./transactionSizeTracker";
 export type {
   TransactionSizeWarning,
