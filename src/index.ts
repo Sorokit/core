@@ -2370,14 +2370,3 @@ export type {
   FundAccountOptions,
   AccountFundingConfig,
 } from "./utility/accountFunding";
-
-// ─── Transaction size tracker — new exports (#858 follow-up) ─────────────────
-export {
-  MAX_XDR_BYTES,
-  XDR_WARNING_BYTES,
-  assessTransactionXdrSize,
-} from "./transaction/transactionSizeTracker";
-export type {
-  TransactionSizeWarningCode,
-  XdrSizeAssessment,
-} from "./transaction/transactionSizeTracker";
