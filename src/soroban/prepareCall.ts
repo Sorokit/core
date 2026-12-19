@@ -18,12 +18,13 @@ import { isValidContractId } from "../shared/utils";
 import { DEFAULT_SOROBAN_TX_TIMEOUT_SECONDS } from "../shared/constants";
 import type { ResolvedNetworkConfig } from "../shared/types";
 import type { ContractInvokeParams, PreparedContractCall } from "./types";
-import { validatePublicKey } from "../shared/validation";
+import { validatePublicKey, validateNetworkPassphrase } from "../shared/validation";
 import { validateContractMethodMetadata, validateContractArgs, getContractMethods } from "./contractMetadata";
 import { validateContractAbi } from "./validateContractAbi";
 import { createHorizonServer, createSorobanServer } from "../shared/serverFactory";
 import { CircuitBreakerRegistry } from "../network/circuitBreaker";
 import { optimizeContractArgs } from "./optimizeArgs";
+import { mapRpcError } from "../shared/errorMapping";
 
 // Shared circuit breaker registry for RPC operations
 const rpcCircuitBreaker = new CircuitBreakerRegistry({
@@ -57,6 +58,11 @@ export async function prepareContractCall(
   horizonUrl: string,
   params: ContractInvokeParams,
 ): Promise<SorokitResult<PreparedContractCall>> {
+  const networkResult = validateNetworkPassphrase(networkConfig.networkPassphrase);
+  if (networkResult.status === "error") {
+    return networkResult;
+  }
+
   if (!isValidContractId(params.contractId)) {
     return err(
       SorokitErrorCode.CONTRACT_PREPARE_FAILED,
@@ -202,9 +208,13 @@ export async function prepareContractCall(
       fee: assembled.fee,
     });
   } catch (cause) {
+    // Decode any numeric JSON-RPC 2.0 error code from the exception
+    const rpcMapped = mapRpcError(cause);
+    const describeMessage = describePrepareFailure(cause);
+    const message = `${describeMessage}${rpcMapped.message !== describeMessage ? ` (RPC: ${rpcMapped.message})` : ""}`;
     return err(
-      SorokitErrorCode.CONTRACT_PREPARE_FAILED,
-      describePrepareFailure(cause),
+      rpcMapped.code,
+      message,
       cause,
     );
   }

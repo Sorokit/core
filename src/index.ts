@@ -570,15 +570,14 @@ export type {
 // ─── Batch transaction submission (#589) ──────────────────────────────────────
 export {
   submitBatch,
-  getTransactionStatus as getBatchTransactionStatus,
   generateRollbackInstructions,
   wasAtomicExecuted,
   suggestRetryStrategy,
 } from "./transaction/batchSubmitter";
 export type {
-  TransactionBatchStatus,
+  BatchTransactionStatus as TransactionBatchStatus,
   BatchTransactionStatus,
-  BatchSubmissionOptions,
+  BatchConfig as BatchSubmissionOptions,
   BatchSubmissionResult,
 } from "./transaction/batchSubmitter";
 
@@ -977,7 +976,7 @@ export {
   extractRpcErrorMessage,
   mapSorobanRpcError,
   mapSorobanRpcResult,
-  mapRpcError,
+  mapSorobanRpcErrorAlias,
 } from "./soroban/rpcErrorMapper";
 export type { SorobanRpcErrorPayload } from "./soroban/rpcErrorMapper";
 export type {

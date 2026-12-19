@@ -20,7 +20,7 @@ import type { SorokitResult } from "../shared/response";
 import type { ResolvedNetworkConfig } from "../shared/types";
 import { prepareContractCall } from "./prepareCall";
 import type { ContractInvokeParams, PreparedContractCall } from "./types";
-import { validatePublicKey } from "../shared/validation";
+import { validatePublicKey, validateNetworkPassphrase } from "../shared/validation";
 import { isValidContractId } from "../shared/utils";
 
 /**
@@ -40,6 +40,12 @@ export async function getSacBalance(
   contractId: string,
   account: string,
 ): Promise<SorokitResult<string>> {
+  // Validate network passphrase
+  const networkResult = validateNetworkPassphrase(networkConfig.networkPassphrase);
+  if (networkResult.status === "error") {
+    return networkResult;
+  }
+
   // Validate contract ID
   if (!isValidContractId(contractId)) {
     return err(
@@ -134,6 +140,12 @@ export async function buildSacTransfer(
   to: string,
   amount: string,
 ): Promise<SorokitResult<PreparedContractCall>> {
+  // Validate network passphrase
+  const networkResult = validateNetworkPassphrase(networkConfig.networkPassphrase);
+  if (networkResult.status === "error") {
+    return networkResult;
+  }
+
   // Validate contract ID
   if (!isValidContractId(contractId)) {
     return err(
@@ -221,6 +233,12 @@ export async function buildSacApprove(
   spender: string,
   amount: string,
 ): Promise<SorokitResult<PreparedContractCall>> {
+  // Validate network passphrase
+  const networkResult = validateNetworkPassphrase(networkConfig.networkPassphrase);
+  if (networkResult.status === "error") {
+    return networkResult;
+  }
+
   // Validate contract ID
   if (!isValidContractId(contractId)) {
     return err(
