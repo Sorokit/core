@@ -4180,7 +4180,7 @@ describe("validateTransactionBatch (#385)", () => {
 });
 
 describe("validateDestination", () => {
-  const VALID_DEST = "GBRPYHIL2CI3FNQ4BXLFMNDLFTECCNAIZ3JFRVKEAOJCHBR35CXY7Z5D";
+  const VALID_DEST = "GDVEU3DD4KOFECV66VIHWEZOYX4ZKR3WV27L464SIIPOU2IUI3JCZA57";
 
   beforeEach(() => {
     mockLoadAccount.mockReset();
@@ -4204,13 +4204,61 @@ describe("validateDestination", () => {
     if (res.status !== "ok") return;
     expect(res.data.valid).toBe(false);
     expect(res.data.formatValid).toBe(false);
+    expect(res.data.format).toBeNull();
     expect(res.data.error?.code).toBe("INVALID_FORMAT");
 
+  });
+
+  it("rejects a public key with a corrupted checksum (#1082)", async () => {
+    const { validateDestination } = await import("../transaction/validateDestination");
+    // Same length/prefix as VALID_DEST but with the last two characters
+    // flipped, so the CRC16 checksum no longer matches.
+    const badChecksum = VALID_DEST.slice(0, -2) + "ZZ";
+    const res = await validateDestination(badChecksum);
+    expect(res.status).toBe("ok");
+    if (res.status !== "ok") return;
+    expect(res.data.valid).toBe(false);
+    expect(res.data.formatValid).toBe(false);
+    expect(res.data.error?.code).toBe("INVALID_FORMAT");
+  });
+
+  it("accepts a valid federation address by format, without an existence check (#1082)", async () => {
+    const { validateDestination } = await import("../transaction/validateDestination");
+    const res = await validateDestination("alice*stellaralerts.io");
+    expect(res.status).toBe("ok");
+    if (res.status !== "ok") return;
+    expect(res.data.valid).toBe(true);
+    expect(res.data.formatValid).toBe(true);
+    expect(res.data.format).toBe("federation");
+    expect(res.data.exists).toBeNull();
+  });
+
+  it("rejects a malformed federation address (#1082)", async () => {
+    const { validateDestination } = await import("../transaction/validateDestination");
+    const res = await validateDestination("alice*not a domain");
+    expect(res.status).toBe("ok");
+    if (res.status !== "ok") return;
+    expect(res.data.valid).toBe(false);
+    expect(res.data.formatValid).toBe(false);
+    expect(res.data.error?.code).toBe("INVALID_FORMAT");
+  });
+
+  it("skips the Horizon existence check for a federation address even when checkExists is requested (#1082)", async () => {
+    const { validateDestination } = await import("../transaction/validateDestination");
+    const res = await validateDestination("alice*stellaralerts.io", {
+      checkExists: true,
+      horizonUrl: "https://horizon-testnet.stellar.org",
+    });
+    expect(res.status).toBe("ok");
+    if (res.status !== "ok") return;
+    expect(res.data.valid).toBe(true);
+    expect(res.data.exists).toBeNull();
+    expect(mockLoadAccount).not.toHaveBeenCalled();
   });
 });
 
 describe("Asset Factories", () => {
-  const VALID_DEST = "GBRPYHIL2CI3FNQ4BXLFMNDLFTECCNAIZ3JFRVKEAOJCHBR35CXY7Z5D";
+  const VALID_DEST = "GDVEU3DD4KOFECV66VIHWEZOYX4ZKR3WV27L464SIIPOU2IUI3JCZA57";
   it("creates a native asset", () => {
     const asset = nativeAsset();
     expect(asset.isNative()).toBe(true);
