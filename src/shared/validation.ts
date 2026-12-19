@@ -427,3 +427,105 @@ export function validateAmount(amt: string | number): SorokitResult<string> {
 
   return ok(trimmed);
 }
+
+// ─── Asset validation & normalization (#1083) ──────────────────────────────────
+
+/** Well-known asset codes recognized without needing network lookup. */
+const STANDARD_ASSET_CODES: ReadonlySet<string> = new Set([
+  "XLM",
+  "USD",
+  "USDC",
+  "EUR",
+  "EURC",
+  "BTC",
+  "ETH",
+  "GBP",
+  "JPY",
+  "AUD",
+  "CAD",
+  "CHF",
+]);
+
+/** Memoizes the standard-asset-code recognition check across repeated validations. */
+const standardAssetCodeCache = new Map<string, boolean>();
+
+function isStandardAssetCode(normalizedCode: string): boolean {
+  const cached = standardAssetCodeCache.get(normalizedCode);
+  if (cached !== undefined) return cached;
+  const isStandard = STANDARD_ASSET_CODES.has(normalizedCode);
+  standardAssetCodeCache.set(normalizedCode, isStandard);
+  return isStandard;
+}
+
+/** An asset specification validated and normalized to its canonical form. */
+export interface NormalizedAsset {
+  /** The asset code, normalized to uppercase. "XLM" for the native asset. */
+  code: string;
+  /** The issuer's G-address, or null for the native asset. */
+  issuer: string | null;
+  /** True for the native XLM asset (no issuer). */
+  isNative: boolean;
+  /** True when the code matches a well-known standard asset code (XLM, USD, USDC, ...). */
+  isStandard: boolean;
+}
+
+export interface AssetSpec {
+  code: string;
+  issuer?: string | null;
+}
+
+/**
+ * Validate and normalize a Stellar asset specification (code + issuer).
+ *
+ * - The native asset ("XLM" / "native", case-insensitive, no issuer) is a
+ *   special case: it never has an issuer and is always recognized.
+ * - Non-native assets require both a valid code (`validateAssetCode`) and a
+ *   valid issuer address (`validateAssetIssuer`); the code is normalized to
+ *   uppercase and the issuer is returned as-is (Stellar G-addresses are
+ *   already canonical — there is no casing or whitespace variance to fix).
+ * - `isStandard` is memoized per normalized code so repeated validations of
+ *   the same well-known asset (e.g. "USDC") don't re-run the Set lookup.
+ *
+ * @param spec - The asset code and, for non-native assets, its issuer.
+ * @returns ok(NormalizedAsset) when valid, err(VALIDATION | INVALID_ADDRESS) otherwise.
+ */
+export function validateAsset(spec: AssetSpec): SorokitResult<NormalizedAsset> {
+  if (!spec || typeof spec.code !== "string") {
+    return err(
+      SorokitErrorCode.VALIDATION,
+      `asset — asset specification is missing or has no code. Fix: Provide { code, issuer } (issuer omitted or null for the native asset).`,
+    );
+  }
+
+  const trimmedCode = spec.code.trim();
+  if (trimmedCode.toUpperCase() === "XLM" || trimmedCode.toLowerCase() === "native") {
+    if (spec.issuer) {
+      return err(
+        SorokitErrorCode.VALIDATION,
+        `asset — the native asset ("XLM" / "native") must not have an issuer. Fix: Omit issuer, or use the non-native asset's real code.`,
+      );
+    }
+    return ok({ code: "XLM", issuer: null, isNative: true, isStandard: true });
+  }
+
+  const codeResult = validateAssetCode(trimmedCode);
+  if (codeResult.status === "error") return codeResult;
+  const normalizedCode = codeResult.data.toUpperCase();
+
+  if (!spec.issuer) {
+    return err(
+      SorokitErrorCode.INVALID_ADDRESS,
+      `asset — "${normalizedCode}" is not the native asset and requires an issuer. Fix: Provide the issuer's G-prefixed Stellar public key.`,
+    );
+  }
+
+  const issuerResult = validateAssetIssuer(spec.issuer);
+  if (issuerResult.status === "error") return issuerResult;
+
+  return ok({
+    code: normalizedCode,
+    issuer: issuerResult.data,
+    isNative: false,
+    isStandard: isStandardAssetCode(normalizedCode),
+  });
+}

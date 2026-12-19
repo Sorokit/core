@@ -19,6 +19,7 @@ import {
   verifyPublicKeyChecksum,
   validateAssetCode,
   validateAssetIssuer,
+  validateAsset,
   validateAmount,
   STELLAR_MAX_AMOUNT,
   STELLAR_MAX_DECIMAL_PLACES,
@@ -736,6 +737,93 @@ describe("exported constants", () => {
     expect(invalidChecksum.status).toBe("error");
     if (invalidChecksum.status === "error") {
       expect(invalidChecksum.error.message).toContain("checksum");
+    }
+  });
+});
+
+// ─── validateAsset (#1083) ──────────────────────────────────────────────────────
+
+describe("validateAsset", () => {
+  it("recognizes the native asset by code \"XLM\" with no issuer", () => {
+    const result = validateAsset({ code: "XLM" });
+    expect(result).toEqual({
+      status: "ok",
+      data: { code: "XLM", issuer: null, isNative: true, isStandard: true },
+      error: null,
+    });
+  });
+
+  it("recognizes the native asset by code \"native\" (case-insensitive)", () => {
+    const result = validateAsset({ code: "native" });
+    expect(result.status).toBe("ok");
+    if (result.status !== "ok") return;
+    expect(result.data.isNative).toBe(true);
+  });
+
+  it("rejects the native asset when an issuer is supplied", () => {
+    const result = validateAsset({ code: "XLM", issuer: VALID_KEY });
+    expect(result.status).toBe("error");
+    if (result.status !== "error") return;
+    expect(result.error.message).toContain("must not have an issuer");
+  });
+
+  it("validates and normalizes a non-native asset's code to uppercase", () => {
+    const result = validateAsset({ code: "usdc", issuer: VALID_KEY });
+    expect(result.status).toBe("ok");
+    if (result.status !== "ok") return;
+    expect(result.data).toEqual({
+      code: "USDC",
+      issuer: VALID_KEY,
+      isNative: false,
+      isStandard: true,
+    });
+  });
+
+  it("recognizes standard asset codes (USD, EUR, BTC) and non-standard ones as such", () => {
+    for (const code of ["USD", "EUR", "BTC"]) {
+      const result = validateAsset({ code, issuer: VALID_KEY });
+      expect(result.status).toBe("ok");
+      if (result.status !== "ok") continue;
+      expect(result.data.isStandard).toBe(true);
+    }
+
+    const custom = validateAsset({ code: "MYTOKEN", issuer: VALID_KEY });
+    expect(custom.status).toBe("ok");
+    if (custom.status !== "ok") return;
+    expect(custom.data.isStandard).toBe(false);
+  });
+
+  it("requires an issuer for a non-native asset", () => {
+    const result = validateAsset({ code: "USDC" });
+    expect(result.status).toBe("error");
+    if (result.status !== "error") return;
+    expect(result.error.message).toContain("requires an issuer");
+  });
+
+  it("rejects a non-native asset with an invalid issuer address", () => {
+    const result = validateAsset({ code: "USDC", issuer: "not-an-issuer" });
+    expect(result.status).toBe("error");
+    if (result.status !== "error") return;
+    expect(result.error.message).toContain("issuer");
+  });
+
+  it("rejects an invalid asset code before checking the issuer", () => {
+    const result = validateAsset({ code: "this-code-is-way-too-long", issuer: VALID_KEY });
+    expect(result.status).toBe("error");
+    if (result.status !== "error") return;
+    expect(result.error.message).toContain("assetCode");
+  });
+
+  it("rejects a missing or malformed asset specification", () => {
+    // @ts-expect-error — intentionally malformed input for the runtime check.
+    const result = validateAsset(null);
+    expect(result.status).toBe("error");
+  });
+
+  it("never throws, regardless of input", () => {
+    const inputs: unknown[] = [null, undefined, {}, { code: 123 }, { code: "USDC", issuer: 42 }];
+    for (const input of inputs) {
+      expect(() => validateAsset(input as any)).not.toThrow();
     }
   });
 });
