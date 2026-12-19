@@ -766,6 +766,10 @@ Examples are type-checked against the SDK source with `npm run typecheck:example
 
 Pull requests are welcome. For significant changes, please open an issue first to discuss what you'd like to change.
 
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the full development workflow,
+code style, PR guidelines, and issue-triage process, and our
+[Code of Conduct](CONTRIBUTING.md#code-of-conduct) before participating.
+
 ---
 
 ## Recipes and Cookbook
