@@ -1,11 +1,11 @@
-/**
- * sorokit-core — public API
+﻿/**
+ * sorokit-core â€” public API
  *
  * Single entry point: createSorokitClient()
  * All functionality is accessed through the returned client object.
  */
 
-// ─── Entry point ──────────────────────────────────────────────────────────────
+// â”€â”€â”€ Entry point â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export { createSorokitClient } from "./client/createSorokitClient";
 export {
   authenticateSep10,
@@ -94,7 +94,7 @@ export type {
   ParsedVersion,
 } from "./client/sdkVersionCompatibility";
 
-// ─── Wallet discovery & account linking ───────────────────────────────────────
+// â”€â”€â”€ Wallet discovery & account linking â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   discoverWallet,
   listLinkedAccounts,
@@ -110,7 +110,7 @@ export type {
   LinkWalletOptions,
 } from "./wallet/discovery";
 
-// ─── Wallet adapters ──────────────────────────────────────────────────────────
+// â”€â”€â”€ Wallet adapters â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   addSignatureToEnvelope,
   collectMultiSignatures,
@@ -184,7 +184,7 @@ export {
 export type { WalletConnectAdapterConfig } from "./wallet/adapters";
 export type { RabetProvider } from "./wallet/adapters";
 
-// ─── Wallet types ─────────────────────────────────────────────────────────────
+// â”€â”€â”€ Wallet types â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export { WalletType } from "./wallet/types";
 export type {
   DetectedWallet,
@@ -211,7 +211,7 @@ export type {
   TrustEvaluation,
 } from "./wallet/deviceTrust";
 
-// ─── Wallet Status Tracker ─────────────────────────────────────────────────────
+// â”€â”€â”€ Wallet Status Tracker â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   WalletStatusTracker,
   getAdapterName,
@@ -227,7 +227,7 @@ export type {
   WalletStatusTrackerConfig,
 } from "./wallet/walletStatusTracker";
 
-// ─── Signing History ───────────────────────────────────────────────────────────
+// â”€â”€â”€ Signing History â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   getSigningHistory,
   exportSigningHistory,
@@ -241,7 +241,7 @@ export type {
   InMemorySigningHistoryStoreOptions,
 } from "./wallet/signingHistory";
 
-// ─── Wallet connection throttling and abuse detection (#506) ──────────────────
+// â”€â”€â”€ Wallet connection throttling and abuse detection (#506) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   checkThrottle,
   recordConnectionAttempt,
@@ -265,7 +265,7 @@ export type {
 } from "./wallet/throttlingTypes";
 export { RateLimitRuleType } from "./wallet/throttlingTypes";
 
-// ─── Network ──────────────────────────────────────────────────────────────────
+// â”€â”€â”€ Network â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export type { NetworkType } from "./network/config";
 export { createConcurrencyLimiter } from "./network/concurrencyLimiter";
 export type { ConcurrencyLimiter } from "./network/concurrencyLimiter";
@@ -334,7 +334,7 @@ export { RateLimitTracker, createRateLimitTracker, executeWithTimeout } from "./
 export type { RateLimitUsage, RateLimitTrackerOptions } from "./network";
 export { setConnectionPool, getConnectionPool } from "./shared/serverFactory";
 
-// ─── Circuit breaker (#186) ────────────────────────────────────────────────────
+// â”€â”€â”€ Circuit breaker (#186) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   CircuitBreaker,
   CircuitBreakerRegistry,
@@ -347,7 +347,7 @@ export type {
   CircuitStateChangeEvent,
 } from "./network";
 
-// ─── Account types & utilities ────────────────────────────────────────────────
+// â”€â”€â”€ Account types & utilities â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export { evaluateBalanceAlerts } from "./account/balanceAlerts";
 export { createBalanceAlert } from "./account/createBalanceAlert";
 export type { BalanceAlertConfig } from "./account/createBalanceAlert";
@@ -438,7 +438,7 @@ export type {
   GetAccountActivitySummaryOptions,
 } from "./account/getAccountActivitySummary";
 
-// ─── Batch account operations (#514) ──────────────────────────────────────────
+// â”€â”€â”€ Batch account operations (#514) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   bulkCreateTrustlines,
   bulkSendPayments,
@@ -464,7 +464,7 @@ export type {
   BulkRotateKeyResult,
 } from "./account/batchOperations";
 
-// ─── Transaction validation ───────────────────────────────────────────────────
+// â”€â”€â”€ Transaction validation â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   createHashMemo,
   createIdMemo,
@@ -528,7 +528,7 @@ export type {
   WitnessValidationResult,
 } from "./transaction/witnessValidation";
 
-// ─── Transaction signing coordination (#586) ──────────────────────────────────
+// â”€â”€â”€ Transaction signing coordination (#586) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   createSigningRequest,
   addSignature,
@@ -542,7 +542,7 @@ export type {
   SigningStatus,
 } from "./transaction/signingCoordinator";
 
-// ─── Time-locked transaction scheduling (#587) ────────────────────────────────
+// â”€â”€â”€ Time-locked transaction scheduling (#587) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   buildTimeLockTransaction,
   getTimeLockedTransactionStatus,
@@ -554,7 +554,7 @@ export type {
   TimeLockTransactionOptions,
 } from "./transaction/timeLocks";
 
-// ─── Transaction cost forecasting (#588) ──────────────────────────────────────
+// â”€â”€â”€ Transaction cost forecasting (#588) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   forecastTransactionCost,
   compareCosts,
@@ -567,22 +567,25 @@ export type {
   OptimizationSuggestion,
 } from "./transaction/costForecasting";
 
-// ─── Batch transaction submission (#589) ──────────────────────────────────────
+// â”€â”€â”€ Batch transaction submission (#589) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   submitBatch,
-  getTransactionStatus as getBatchTransactionStatus,
   generateRollbackInstructions,
   wasAtomicExecuted,
   suggestRetryStrategy,
+  getTransactionStatus as getBatchTransactionStatus,
 } from "./transaction/batchSubmitter";
 export type {
-  TransactionBatchStatus,
+  BatchTransactionStatus as TransactionBatchStatus,
   BatchTransactionStatus,
-  BatchSubmissionOptions,
+  BatchConfig,
+  BatchConfig as BatchSubmissionOptions,
+  BatchSubmissionOptions as BatchSubmissionConfig,
   BatchSubmissionResult,
+  RollbackInstruction,
 } from "./transaction/batchSubmitter";
 
-// ─── Transaction types ────────────────────────────────────────────────────────
+// â”€â”€â”€ Transaction types â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export type {
   FeeEstimate,
   FeeEstimateInput,
@@ -699,7 +702,7 @@ export type {
   RefundDetails,
 } from "./transaction";
 
-// ─── Fee-bump transactions (#398) ─────────────────────────────────────────────
+// â”€â”€â”€ Fee-bump transactions (#398) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export { buildFeeBumpTransaction } from "./transaction/feeBumpTransaction";
 export {
   buildEscrowTransaction,
@@ -720,7 +723,7 @@ export type {
   AdaptiveFeeOptions,
 } from "./transaction";
 
-// ─── Webhook support (#395) ───────────────────────────────────────────────────
+// â”€â”€â”€ Webhook support (#395) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   registerWebhook,
   unregisterWebhook,
@@ -739,7 +742,7 @@ export type {
   WebhookEventDetails,
 } from "./transaction/webhooks";
 
-// ─── Payment notifications (fix.md) ───────────────────────────────────────────
+// â”€â”€â”€ Payment notifications (fix.md) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   registerPaymentWebhook,
   unregisterPaymentWebhook,
@@ -822,7 +825,7 @@ export type {
   TrustlineParams,
 } from "./transaction/types";
 
-// ─── Asset pair trading logic (#209, #354) ────────────────────────────────────
+// â”€â”€â”€ Asset pair trading logic (#209, #354) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   createAssetPair,
   getPairPrice,
@@ -898,7 +901,7 @@ export type {
 export { buildAtomicSwap } from "./transaction/atomicSwap";
 export type { SetOptionsParams } from "./transaction/types";
 
-// ─── Claimable balances (#543) ─────────────────────────────────────────────────
+// â”€â”€â”€ Claimable balances (#543) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   buildCreateClaimableBalance,
   buildClaimClaimableBalance,
@@ -917,7 +920,7 @@ export type {
   ClaimClaimableBalanceParams,
 } from "./transaction/types";
 
-// ─── Bump sequence (#554) ──────────────────────────────────────────────────────
+// â”€â”€â”€ Bump sequence (#554) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   buildBumpSequenceTransaction,
   buildBumpSequenceOperation,
@@ -925,7 +928,7 @@ export {
 } from "./transaction/bumpSequence";
 export type { BumpSequenceParams } from "./transaction/types";
 
-// ─── Fluent multi-operation builder (#542) ────────────────────────────────────
+// â”€â”€â”€ Fluent multi-operation builder (#542) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export type {
   ComposeBuilder,
   ComposeOptions,
@@ -942,7 +945,7 @@ export type {
 } from "./transaction/compose";
 export { clearBuildSequenceCache } from "./transaction/buildHelpers";
 
-// ─── Soroban simulator (#210) ──────────────────────────────────────────────────
+// â”€â”€â”€ Soroban simulator (#210) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export { SorobanSimulator } from "./soroban/simulator";
 export type {
   SimulatedMethodResult,
@@ -950,13 +953,13 @@ export type {
 } from "./soroban/simulator";
 export { setSorobanSimulator } from "./shared/serverFactory";
 
-// ─── Soroban real-time event streaming (#541) ──────────────────────────────────
+// â”€â”€â”€ Soroban real-time event streaming (#541) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export { streamContractEventsRealTime } from "./soroban/streamContractEventsRealTime";
 export {
   EventIndex,
 } from "./soroban/eventIndex";
 
-// ─── Soroban types ────────────────────────────────────────────────────────────
+// â”€â”€â”€ Soroban types â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export { simulateContractSafe } from "./soroban/simulateContractSafe";
 export type {
   SafeSimulationResult,
@@ -977,7 +980,7 @@ export {
   extractRpcErrorMessage,
   mapSorobanRpcError,
   mapSorobanRpcResult,
-  mapRpcError,
+  mapSorobanRpcErrorAlias,
 } from "./soroban/rpcErrorMapper";
 export type { SorobanRpcErrorPayload } from "./soroban/rpcErrorMapper";
 export type {
@@ -996,7 +999,7 @@ export type {
   ContractMethodSchema,
   ContractMethodParam,
 } from "./soroban/contractMetadata";
-// ─── Contract version detection & upgrade hook (#393) ─────────────────────────
+// â”€â”€â”€ Contract version detection & upgrade hook (#393) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   getContractVersion,
   getContractVersionHistory,
@@ -1010,7 +1013,7 @@ export type {
   OnContractUpgrade,
   ContractVersionOptions,
 } from "./soroban/contractVersion";
-// ─── Contract metadata versioning & compatibility (fix.md) ────────────────────
+// â”€â”€â”€ Contract metadata versioning & compatibility (fix.md) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   computeContractMetadataFingerprint,
   buildContractMetadataSnapshot,
@@ -1036,7 +1039,7 @@ export type {
   StaleMetadataCheckResult,
   InvalidateMetadataInput,
 } from "./soroban/contractMetadataCompatibility";
-// ─── Contract error decoding (#391) ───────────────────────────────────────────
+// â”€â”€â”€ Contract error decoding (#391) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   decodeContractError,
   DEFAULT_CONTRACT_ERROR_MAP,
@@ -1082,7 +1085,7 @@ export type {
   ContractAuditFilter,
   ContractAuditStatus,
 } from "./soroban/contractAuditTrail";
-// ─── Contract dependency resolution (#498) ─────────────────────────────────────
+// â”€â”€â”€ Contract dependency resolution (#498) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   ContractDependencyResolver,
   createDependencyResolver,
@@ -1100,7 +1103,7 @@ export type {
   VersionConstraint,
   DependencyResolverConfig,
 } from "./soroban/contractDependencyResolver";
-// ─── Contract storage migration (#519) ────────────────────────────────────────
+// â”€â”€â”€ Contract storage migration (#519) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   StorageMigrationManager,
   createStorageMigrationManager,
@@ -1247,15 +1250,15 @@ export type {
   SorobanPollConfig,
 } from "./soroban/types";
 
-// ─── Storage expiration tracking (#502) ──────────────────────────────────────
+// â”€â”€â”€ Storage expiration tracking (#502) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   calculateStorageRent,
   renewContractStorage,
 } from "./soroban/storageExpiration";
 
-// ─── Response system ──────────────────────────────────────────────────────────
+// â”€â”€â”€ Response system â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
-// ─── Transaction scheduler (#453) ────────────────────────────────────────────
+// â”€â”€â”€ Transaction scheduler (#453) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   scheduleTransaction,
   cancelSchedule,
@@ -1272,7 +1275,7 @@ export type {
   ScheduleResult,
 } from "./transaction/scheduler";
 
-// ─── Anomaly detection (#454) ────────────────────────────────────────────────
+// â”€â”€â”€ Anomaly detection (#454) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   detectAnomaly,
   createAnomalyDetector,
@@ -1286,7 +1289,7 @@ export type {
   AnomalyAlertCallback,
 } from "./account/anomalyDetection";
 
-// ─── Balance reconciliation (#459) ───────────────────────────────────────────
+// â”€â”€â”€ Balance reconciliation (#459) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export { reconcileBalances } from "./account/reconcileBalances";
 export type {
   AccountBalance,
@@ -1297,7 +1300,7 @@ export type {
   ReconcileOptions,
 } from "./account/reconcileBalances";
 
-// ─── Account attestation and credential management (#508) ─────────────────────
+// â”€â”€â”€ Account attestation and credential management (#508) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   issueAttestation,
   verifyAttestation,
@@ -1341,7 +1344,7 @@ export type {
 export type { SorokitCache } from "./shared/cache";
 export { createInMemoryCache, invalidateContractState } from "./shared/cache";
 
-// ─── Cache invalidation and TTL management (#597) ───────────────────────────────
+// â”€â”€â”€ Cache invalidation and TTL management (#597) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   CacheInvalidationManager,
   createCacheInvalidationManager,
@@ -1406,7 +1409,7 @@ export type {
   RateLimiterEventType,
 } from "./shared/utils";
 
-// ─── Token validation utilities (#352) ────────────────────────────────────────
+// â”€â”€â”€ Token validation utilities (#352) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // validateAssetCode and validateAssetIssuer are re-exported from the centralised
 // validation module below (they supersede the void-returning variants here).
 export {
@@ -1416,11 +1419,11 @@ export {
 } from "./shared/validateToken";
 export type { TokenAsset } from "./shared/validateToken";
 
-// ─── Amount formatting and parsing (#616, #1085) ───────────────────────────
+// â”€â”€â”€ Amount formatting and parsing (#616, #1085) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export { formatAmount, parseAmount, DEFAULT_ASSET_DECIMALS } from "./shared/amountFormatter";
 export type { FormatAmountOptions, ParseAmountOptions, ParsedAmount } from "./shared/amountFormatter";
 
-// ─── Asset registry (#614) ─────────────────────────────────────────────────
+// â”€â”€â”€ Asset registry (#614) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   getAssetInfo,
   registerAsset,
@@ -1430,7 +1433,7 @@ export {
 } from "./shared/assetRegistry";
 export type { AssetInfo, AssetMetadata } from "./shared/assetRegistry";
 
-// ─── Transaction simulation and safe execution preview (#612) ─────────────
+// â”€â”€â”€ Transaction simulation and safe execution preview (#612) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export { previewTransaction } from "./transaction/simulationPreview";
 export type {
   TransactionPreview,
@@ -1441,7 +1444,7 @@ export type {
   PreviewSummaryLine,
 } from "./transaction/simulationPreview";
 
-// ─── Distributed tracing (#212) ────────────────────────────────────────────
+// â”€â”€â”€ Distributed tracing (#212) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   getTraceContext,
   createTraceContext,
@@ -1451,7 +1454,7 @@ export {
 } from "./shared/tracing";
 export type { TraceContext, TraceContextOptions } from "./shared/tracing";
 
-// ─── Metrics & performance profiling (#397) ───────────────────────────────────
+// â”€â”€â”€ Metrics & performance profiling (#397) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   clearMetrics,
   getMetrics,
@@ -1478,7 +1481,7 @@ export type {
   PerformanceMetricsReport,
 } from "./shared/metrics";
 
-// ─── Transaction bundles (#457) ───────────────────────────────────────────────
+// â”€â”€â”€ Transaction bundles (#457) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   createTransactionBundle,
   resolveExecutionOrder,
@@ -1496,7 +1499,7 @@ export type {
   CreateBundleOptions,
 } from "./transaction/bundles";
 
-// ─── Forecasting, storage analysis, and congestion monitoring ──────────────────
+// â”€â”€â”€ Forecasting, storage analysis, and congestion monitoring â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   forecastBalance,
   forecastAccountBalance,
@@ -1516,14 +1519,14 @@ export type {
   StorageAnalysisReport,
 } from "./soroban/storageAnalysis";
 
-// ─── SAC Token Helpers (#580) ──────────────────────────────────────────────────
+// â”€â”€â”€ SAC Token Helpers (#580) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   getSacBalance,
   buildSacTransfer,
   buildSacApprove,
 } from "./soroban/sacHelpers";
 
-// ─── Multi-Contract Sequence Executor (#581) ───────────────────────────────────
+// â”€â”€â”€ Multi-Contract Sequence Executor (#581) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   ContractSequencer,
   executeSequence,
@@ -1537,7 +1540,7 @@ export type {
   DependencyErrorType,
 } from "./soroban/contractSequencer";
 
-// ─── Resource and Fee Estimation Explainer (#582) ───────────────────────────────
+// â”€â”€â”€ Resource and Fee Estimation Explainer (#582) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   explainContractFees,
   compareFeeExplanations,
@@ -1549,7 +1552,7 @@ export type {
   FeeExplanation,
 } from "./soroban/feeExplainer";
 
-// ─── Contract Event Filter and Aggregation Engine (#583) ───────────────────────
+// â”€â”€â”€ Contract Event Filter and Aggregation Engine (#583) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   EventAnalytics,
   filterEvents,
@@ -1638,7 +1641,7 @@ export type {
   WalletSecurityReport,
 } from "./wallet/securityAudit";
 
-// ─── Historical fee forecasting (#523) ────────────────────────────────────────
+// â”€â”€â”€ Historical fee forecasting (#523) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   forecastFees,
   normalizeFeeHistory,
@@ -1669,7 +1672,7 @@ export type {
   ForecastAccuracyReport,
 } from "./transaction/feeForecast";
 
-// ─── Transaction dependency ordering (#526) ───────────────────────────────────
+// â”€â”€â”€ Transaction dependency ordering (#526) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   validateDependencies,
   planTransactionExecution,
@@ -1686,7 +1689,7 @@ export type {
   DependencyPlanResult,
 } from "./transaction/dependencyGraph";
 
-// ─── Multi-party transaction consensus (#507) ────────────────────────────────
+// â”€â”€â”€ Multi-party transaction consensus (#507) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   createConsensusTransaction,
   approveConsensusTransaction,
@@ -1706,7 +1709,7 @@ export type {
   CreateConsensusOptions,
 } from "./transaction/consensusTypes";
 
-// ─── Transaction XDR encoding optimization (#505) ───────────────────────────
+// â”€â”€â”€ Transaction XDR encoding optimization (#505) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   encodeTransaction,
   decodeTransaction,
@@ -1723,7 +1726,7 @@ export type {
   DecodingResult,
   TransactionDelta,
 } from "./transaction/xdrEncodingTypes";
-// ─── Transaction draft versioning (#518) ───────────────────────────────────────
+// â”€â”€â”€ Transaction draft versioning (#518) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   DraftVersionManager,
   createDraftVersionManager,
@@ -1747,7 +1750,7 @@ export type {
   DraftVersioningConfig,
 } from "./transaction/draftVersioning";
 
-// ─── Multi-wallet portfolio aggregation (#525) ────────────────────────────────
+// â”€â”€â”€ Multi-wallet portfolio aggregation (#525) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   aggregatePortfolio,
   assetIdentifier,
@@ -1764,7 +1767,7 @@ export type {
   AggregatePortfolioOptions,
 } from "./account/portfolioAggregation";
 
-// ─── Account merge simulation & safety checks ─────────────────────────────────
+// â”€â”€â”€ Account merge simulation & safety checks â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   simulateAccountMerge,
   validateMerge,
@@ -1777,7 +1780,7 @@ export type {
   AccountMergeDataLoss,
 } from "./account/mergeSafety";
 
-// ─── SDK health checks & diagnostics (#527) ───────────────────────────────────
+// â”€â”€â”€ SDK health checks & diagnostics (#527) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   checkSdkHealth,
   runDiagnostics,
@@ -1800,7 +1803,7 @@ export type {
   EndpointCheckOptions,
 } from "./shared/diagnostics";
 
-// ─── Compliance audit trail (#791) ────────────────────────────────────────────
+// â”€â”€â”€ Compliance audit trail (#791) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Previously implemented but unreachable from the package's public entry
 // point: no export here, no package.json subpath, and not in tsup.config.ts's
 // entry list, so it never even shipped in dist/.
@@ -1824,7 +1827,7 @@ export type {
   ComplianceDateRange,
 } from "./compliance";
 
-// ─── Data validation/sanitization utilities (#791) ────────────────────────────
+// â”€â”€â”€ Data validation/sanitization utilities (#791) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Same unreachable-module issue as compliance/ above. Note: these duplicate
 // some validators already in shared/validation.ts (STELLAR_MAX_DECIMALS vs.
 // STELLAR_MAX_DECIMAL_PLACES, a second validateAssetCode/isValidAddress, etc).
@@ -1878,9 +1881,9 @@ export type {
   ContractMethodValidationData,
 } from "./utility";
 
-// ─── Structured operation logger (#791) ────────────────────────────────────────
+// â”€â”€â”€ Structured operation logger (#791) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Same unreachable-module issue as compliance/ and utility/ above. Aliased
-// with an `Infra` suffix — shared/logger.ts (exported above as
+// with an `Infra` suffix â€” shared/logger.ts (exported above as
 // createTracedLogger) defines its own LogLevel/LoggerOptions/createLogger
 // with a different, incompatible shape, and is the SDK's canonical logger.
 // This module is kept as a distinct, separately-named API rather than
@@ -1903,7 +1906,7 @@ export type {
   ExternalLogSink as InfraExternalLogSink,
 } from "./infrastructure/logger";
 
-// ─── Runtime shape validators (#790) ──────────────────────────────────────────
+// â”€â”€â”€ Runtime shape validators (#790) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Validate untrusted data against the SDK's own public type shapes at
 // runtime. All return SorokitResult<T> and never throw.
 export {
@@ -1912,7 +1915,7 @@ export {
   validateResolvedNetworkConfig,
 } from "./types-validation";
 
-// ─── Centralised input validation ─────────────────────────────────────────────
+// â”€â”€â”€ Centralised input validation â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Five validators covering the most common input types across the SDK.
 // All return SorokitResult<string> and never throw.
 export {
@@ -1937,7 +1940,7 @@ export type {
   NormalizedAsset,
 } from "./shared/validation";
 
-// ─── Account signer, history, effects, and data entries (#556/#557/#558/#559) ─
+// â”€â”€â”€ Account signer, history, effects, and data entries (#556/#557/#558/#559) â”€
 export {
   getSigners,
   getThresholds,
@@ -2003,7 +2006,7 @@ export type {
   ContractUpgradeDetectionOptions,
 } from "./soroban/upgradeDetection";
 
-// ─── Account health score and risk assessment (#590) ──────────────────────────
+// â”€â”€â”€ Account health score and risk assessment (#590) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   getAccountHealthScore,
   assessAccountHealth,
@@ -2028,7 +2031,7 @@ export {
 } from "./account/recoveryHelper";
 export type { RecoveryPlan, RecoveryPlanStep } from "./account/recoveryHelper";
 
-// ─── OpenTelemetry (#600) ───────────────────────────────────────────────────
+// â”€â”€â”€ OpenTelemetry (#600) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   OpenTelemetryManager,
   SorokitSpan,
@@ -2050,7 +2053,7 @@ export type {
   SpanData,
 } from "./shared/openTelemetry";
 
-// ─── SEP-7 Handler (#602) ────────────────────────────────────────────────────
+// â”€â”€â”€ SEP-7 Handler (#602) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   buildFromSep7Uri,
   buildSep7SigningRedirect,
@@ -2077,7 +2080,7 @@ export type {
   Sep7BuildOptions,
 } from "./integration/sep7Handler";
 
-// ─── Smart Cache (#604) ──────────────────────────────────────────────────────
+// â”€â”€â”€ Smart Cache (#604) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   SmartCache,
   createSmartCache,
@@ -2093,13 +2096,13 @@ export type {
   StateChangeNotification,
 } from "./shared/smartCache";
 /**
- * sorokit-core — public API
+ * sorokit-core â€” public API
  *
  * Single entry point: createSorokitClient()
  * All functionality is accessed through the returned client object.
  */
 
-// ─── Entry point ──────────────────────────────────────────────────────────────
+// â”€â”€â”€ Entry point â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   initTelemetry,
   getTelemetryManager,
@@ -2130,7 +2133,7 @@ export type {
   TelemetrySpan,
 } from "./performance/telemetry";
 
-// ─── Smart Cache (#604) ──────────────────────────────────────────────────────
+// â”€â”€â”€ Smart Cache (#604) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   generateKeypair,
   generateMnemonic,
@@ -2147,7 +2150,7 @@ export type {
   ExportedKey,
 } from "./security";
 
-// ─── Transaction scheduler (#453) ────────────────────────────────────────────
+// â”€â”€â”€ Transaction scheduler (#453) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export { createCache, CacheBuilder } from "./performance/cacheStrategy";
 export type {
   CacheOptions,
@@ -2157,16 +2160,16 @@ export type {
 } from "./performance/cacheStrategy";
 
 /**
- * sorokit-core — public API
+ * sorokit-core â€” public API
  *
  * Single entry point: createSorokitClient()
  * All functionality is accessed through the returned client object.
  */
 
-// ─── Entry point ──────────────────────────────────────────────────────────────
+// â”€â”€â”€ Entry point â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export type { LazyModule, LazyModuleName } from "./lazy";
 
-// ─── On-chain governance (#686, #785, #788) ──────────────────────────────────
+// â”€â”€â”€ On-chain governance (#686, #785, #788) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // The unrelated #456 stub module (src/governance/, permanent no-op
 // placeholders that never implemented anything real) previously also
 // exported a `getVotingPower`, forcing this one to be aliased as
@@ -2252,7 +2255,7 @@ export type {
   MemoryUsageSample,
   MemoryMonitorOptions,
 } from "./soroban/contractMemory";
-// ─── Real-time transaction status dashboard (#708) ───────────────────────────
+// â”€â”€â”€ Real-time transaction status dashboard (#708) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   TransactionStatusAggregator,
   createTransactionStatusAggregator,
@@ -2282,7 +2285,7 @@ export type {
   WebSocketTransactionFeedHandle,
 } from "./transaction/transactionDashboard";
 
-// ─── Connection Pooling & Adaptive Rate Limiter (#930) ────────────────────────
+// â”€â”€â”€ Connection Pooling & Adaptive Rate Limiter (#930) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   HorizonRateLimiter,
   createHorizonRateLimiter,
@@ -2294,7 +2297,7 @@ export type {
   RateLimitResponseMeta,
 } from "./network/rateLimiter";
 
-// ─── Issues #979, #981, #983, #984 ────────────────────────────────────────────
+// â”€â”€â”€ Issues #979, #981, #983, #984 â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   initializeSignatureCollection,
   addSignature as addCollectedSignature,
@@ -2308,7 +2311,7 @@ export type { AssetCreationStep, AssetIssuingPreset } from "./account/assetCreat
 export { createOperationDebugger } from "./shared/operationDebug";
 export type { OperationDebugger } from "./shared/operationDebug";
 
-// ─── Request deduplication (#971) ─────────────────────────────────────────────
+// â”€â”€â”€ Request deduplication (#971) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   RequestDeduplicator,
   createDeduplicator,
@@ -2316,11 +2319,11 @@ export {
 } from "./network";
 export type { DeduplicationStats } from "./network";
 
-// ─── Event-invalidated cache (#972) ───────────────────────────────────────────
+// â”€â”€â”€ Event-invalidated cache (#972) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export { EventSmartCache, createEventSmartCache } from "./performance/smartCache";
 export type { EventCacheStats } from "./performance/smartCache";
 
-// ─── Transaction polling (#973) & sponsorship builder (#974) ──────────────────
+// â”€â”€â”€ Transaction polling (#973) & sponsorship builder (#974) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   waitForTransaction,
   DEFAULT_POLL_TIMEOUT_MS,
@@ -2330,7 +2333,7 @@ export {
 } from "./transaction";
 export type { WaitForTransactionOptions } from "./transaction";
 
-// ─── Wallet State Manager & Version Check (#1005, #1006) ─────────────────────
+// â”€â”€â”€ Wallet State Manager & Version Check (#1005, #1006) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export {
   saveWalletState,
   loadWalletState,
@@ -2358,3 +2361,15 @@ export type {
   OperationDiff as TransactionDiffItem,
   TransactionSummary,
 } from "./utilities/transactionComparator";
+
+export type {
+  FundingNetwork,
+  ProviderFundOutcome,
+  FundingProvider,
+  CustomFunderConfig,
+  FundingAttemptRecord,
+  FundingHistoryEntry,
+  FundAccountResult,
+  FundAccountOptions,
+  AccountFundingConfig,
+} from "./utility/accountFunding";

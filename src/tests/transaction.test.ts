@@ -9,7 +9,7 @@ import {
 } from "vitest";
 import { Asset, Horizon, Account, Keypair, Networks, StrKey, FeeBumpTransaction, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
 import * as serverFactory from "../shared/serverFactory";
-import { createHash } from "crypto";
+import { createHash, randomBytes } from "crypto";
 import {
   estimateFee,
   calculateFeeTiers,
@@ -46,7 +46,7 @@ import type {
   PaymentWithTrustlineParams,
   SwapTransactionParams,
 } from "../transaction/types";
-import { submitTransaction } from "../transaction/submitTransaction";
+import { submitTransaction, clearReplayProtection } from "../transaction/submitTransaction";
 import { getTransactionStatus } from "../transaction/status";
 import type { TransactionResult } from "../transaction/types";
 import {
@@ -4792,4 +4792,381 @@ describe("transaction streaming retry with exponential backoff", () => {
     // Should not have retry delays
     expect(transactionSleepMockState.sleepCalls.every((ms) => ms === 1000)).toBe(true);
   }, 10_000);
+});
+
+// ─── Rate-limited batch submission (#1092) ────────────────────────────────────
+
+import {
+  submitBatchWithRateLimit,
+  submitTransactionBatch,
+  createBatchSubmitRunner,
+  computeBatchRetryDelay,
+  isRetryableSubmitError,
+  resolveBatchSubmitIntervalMs,
+  DEFAULT_BATCH_MAX_RETRIES,
+  DEFAULT_BATCH_RETRY_BACKOFF_MS,
+  DEFAULT_BATCH_SUBMISSIONS_PER_SECOND,
+} from "../transaction/batchSubmit";
+import type { BatchSubmitItem, BatchSubmitProgress } from "../transaction/batchSubmit";
+
+function batchSubmitFixtures() {
+  let submitCounter = 0;
+  mockSubmitTransaction.mockReset();
+  mockSubmitTransaction.mockImplementation(() => {
+    submitCounter += 1;
+    return Promise.resolve({
+      hash: `batch_hash_${submitCounter}`,
+      ledger: 1000 + submitCounter,
+      envelope_xdr: `env_${submitCounter}`,
+      result_xdr: `res_${submitCounter}`,
+    });
+  });
+  // submitTransaction parses XDR before hitting Horizon. Give every parsed
+  // transaction a UNIQUE hash so upstream's replay-protection registry never
+  // treats consecutive batch items (or successive tests) as duplicate
+  // submissions of the same transaction.
+  mocks.fromXDR.mockReset();
+  mocks.fromXDR.mockImplementation(() => ({
+    source: "GBTABBLFJWSIJKGRVJMOV477L42GXCHFHGDUOCDMC7MXWASTPZKQNB25",
+    hash: () => randomBytes(32),
+    signatures: [],
+  }));
+  transactionSleepMockState.sleepCalls.length = 0;
+  clearReplayProtection();
+}
+
+function batchItems(count: number): BatchSubmitItem[] {
+  return Array.from({ length: count }, (_, i) => ({ id: `item_${i + 1}`, xdr: `AAAAAQAAAA${i}=` }));
+}
+
+function uniqueBatchUrl(label: string): string {
+  return `https://horizon-batch-${label}.test`;
+}
+
+describe("batchSubmit — helpers (#1092)", () => {
+  it("resolves the default interval to ~1 TX/sec", () => {
+    expect(DEFAULT_BATCH_SUBMISSIONS_PER_SECOND).toBe(1);
+    expect(resolveBatchSubmitIntervalMs(undefined)).toBe(1000);
+  });
+
+  it("resolves faster rates proportionally and clamps invalid rates", () => {
+    expect(resolveBatchSubmitIntervalMs(10)).toBe(100);
+    expect(resolveBatchSubmitIntervalMs(0)).toBe(1000);
+    expect(resolveBatchSubmitIntervalMs(Number.NaN)).toBe(1000);
+    expect(resolveBatchSubmitIntervalMs(5_000)).toBe(1);
+  });
+
+  it("computes exponential retry delays", () => {
+    expect(computeBatchRetryDelay(1)).toBe(DEFAULT_BATCH_RETRY_BACKOFF_MS);
+    expect(computeBatchRetryDelay(2, 250)).toBe(500);
+    expect(computeBatchRetryDelay(3, 250)).toBe(1000);
+    expect(computeBatchRetryDelay(0, 100)).toBe(100);
+  });
+
+  it("classifies retryable submit errors", () => {
+    expect(isRetryableSubmitError(SorokitErrorCode.RATE_LIMITED)).toBe(true);
+    expect(isRetryableSubmitError(SorokitErrorCode.NETWORK_ERROR)).toBe(true);
+    expect(isRetryableSubmitError(SorokitErrorCode.OPERATION_TIMEOUT)).toBe(true);
+    expect(isRetryableSubmitError(SorokitErrorCode.SERVICE_UNAVAILABLE)).toBe(true);
+    expect(isRetryableSubmitError(SorokitErrorCode.TX_SUBMIT_FAILED)).toBe(false);
+    expect(isRetryableSubmitError(undefined)).toBe(false);
+  });
+});
+
+describe("batchSubmit — input validation (#1092)", () => {
+  beforeEach(batchSubmitFixtures);
+
+  it("rejects an empty batch", async () => {
+    const result = await submitTransactionBatch([], {
+      horizonUrl: uniqueBatchUrl("empty"),
+      networkPassphrase: Networks.TESTNET,
+    });
+    expect(result.status).toBe("error");
+    if (result.status === "error") {
+      expect(result.error.code).toBe(SorokitErrorCode.VALIDATION);
+      expect(result.error.message).toContain("non-empty");
+    }
+  });
+
+  it("rejects items missing an XDR string", async () => {
+    const result = await submitTransactionBatch(
+      [{ id: "bad" } as BatchSubmitItem],
+      { horizonUrl: uniqueBatchUrl("baditem"), networkPassphrase: Networks.TESTNET },
+    );
+    expect(result.status).toBe("error");
+    if (result.status === "error") {
+      expect(result.error.code).toBe(SorokitErrorCode.VALIDATION);
+      expect(result.error.message).toContain("signed XDR");
+    }
+  });
+
+  it("rejects a missing horizonUrl", async () => {
+    const result = await submitTransactionBatch(batchItems(1), {
+      horizonUrl: "",
+      networkPassphrase: Networks.TESTNET,
+    });
+    expect(result.status).toBe("error");
+    if (result.status === "error") expect(result.error.code).toBe(SorokitErrorCode.INVALID_CONFIG);
+  });
+
+  it("rejects a missing network passphrase", async () => {
+    const result = await submitTransactionBatch(batchItems(1), {
+      horizonUrl: uniqueBatchUrl("nopass"),
+      networkPassphrase: "",
+    });
+    expect(result.status).toBe("error");
+    if (result.status === "error") expect(result.error.code).toBe(SorokitErrorCode.INVALID_CONFIG);
+  });
+});
+
+describe("batchSubmit — rate limiting & per-item tracking (#1092)", () => {
+  beforeEach(batchSubmitFixtures);
+
+  it("submits every item, tracks success per transaction, and paces the batch", async () => {
+    const items = batchItems(3);
+    const handle = submitBatchWithRateLimit(items, {
+      horizonUrl: uniqueBatchUrl("ok"),
+      networkPassphrase: Networks.TESTNET,
+    });
+
+    expect(handle.status).toBe("running");
+    const result = await handle.result;
+    expect(handle.status).toBe("completed");
+
+    expect(result.status).toBe("ok");
+    if (result.status !== "ok") return;
+    const report = result.data;
+
+    expect(mockSubmitTransaction).toHaveBeenCalledTimes(3);
+    expect(report.total).toBe(3);
+    expect(report.succeeded).toBe(3);
+    expect(report.failed).toBe(0);
+    expect(report.cancelled).toBe(0);
+    expect(report.ok).toBe(true);
+    expect(report.summary).toBe("all_success");
+    expect(report.results.map((r) => r.id)).toEqual(["item_1", "item_2", "item_3"]);
+
+    const first = report.results[0]!;
+    expect(first.status).toBe("success");
+    expect(first.attempts).toBe(1);
+    expect(first.hash).toBe("batch_hash_1");
+    expect(first.ledger).toBe(1001);
+    expect(first.envelopeXdr).toBe("env_1");
+    expect(first.resultXdr).toBe("res_1");
+
+    // No retry backoff sleeps when everything succeeds on the first attempt.
+    expect(transactionSleepMockState.sleepCalls.filter((ms) => ms === DEFAULT_BATCH_RETRY_BACKOFF_MS)).toHaveLength(0);
+    // Pace waits fire before every submit except the first.
+    const paceWaits = transactionSleepMockState.sleepCalls.filter((ms) => ms > 500);
+    expect(paceWaits.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("emits progress events culminating in a stopped snapshot", async () => {
+    const events: BatchSubmitProgress[] = [];
+    const result = await submitTransactionBatch(batchItems(2), {
+      horizonUrl: uniqueBatchUrl("progress"),
+      networkPassphrase: Networks.TESTNET,
+      onProgress: (p) => events.push(p),
+    });
+    expect(result.status).toBe("ok");
+    const last = events[events.length - 1]!;
+    expect(last.running).toBe(false);
+    expect(last.completed).toBe(2);
+    expect(last.succeeded).toBe(2);
+    expect(last.pending).toBe(0);
+    expect(last.total).toBe(2);
+  });
+
+  it("assigns default ids when callers omit them", async () => {
+    const result = await submitTransactionBatch(
+      [{ xdr: "AAAAAQAAAA0=" }, { xdr: "AAAAAQAAAA1=" }],
+      { horizonUrl: uniqueBatchUrl("ids"), networkPassphrase: Networks.TESTNET },
+    );
+    expect(result.status).toBe("ok");
+    if (result.status !== "ok") return;
+    expect(result.data.results.map((r) => r.id)).toEqual(["batch-0", "batch-1"]);
+  });
+});
+
+describe("batchSubmit — retry with exponential backoff (#1092)", () => {
+  beforeEach(batchSubmitFixtures);
+
+  it("retries rate-limited submissions and records the successful attempt", async () => {
+    mockSubmitTransaction.mockReset();
+    mockSubmitTransaction
+      .mockRejectedValueOnce(Object.assign(new Error("rate limited"), { response: { status: 429 } }))
+      .mockImplementation(() =>
+        Promise.resolve({ hash: "hash_after_retry", ledger: 7, envelope_xdr: "e", result_xdr: "r" }),
+      );
+
+    const result = await submitTransactionBatch(batchItems(1), {
+      horizonUrl: uniqueBatchUrl("retry"),
+      networkPassphrase: Networks.TESTNET,
+    });
+
+    expect(result.status).toBe("ok");
+    if (result.status !== "ok") return;
+    const entry = result.data.results[0]!;
+    expect(entry.status).toBe("success");
+    expect(entry.attempts).toBe(2);
+    expect(entry.hash).toBe("hash_after_retry");
+    expect(mockSubmitTransaction).toHaveBeenCalledTimes(2);
+    // First retry backs off by the base delay.
+    expect(transactionSleepMockState.sleepCalls).toContain(DEFAULT_BATCH_RETRY_BACKOFF_MS);
+  });
+
+  it("does not retry non-retryable failures", async () => {
+    mockSubmitTransaction.mockReset();
+    mockSubmitTransaction
+      .mockRejectedValue(Object.assign(new Error("bad request"), { response: { status: 400 } }));
+
+    const result = await submitTransactionBatch(batchItems(1), {
+      horizonUrl: uniqueBatchUrl("noretry"),
+      networkPassphrase: Networks.TESTNET,
+    });
+
+    expect(result.status).toBe("ok");
+    if (result.status !== "ok") return;
+    const report = result.data;
+    const entry = report.results[0]!;
+    expect(entry.status).toBe("failed");
+    expect(entry.attempts).toBe(1);
+    expect(entry.error).toBeTruthy();
+    expect(entry.errorCode).toBeDefined();
+    expect(mockSubmitTransaction).toHaveBeenCalledTimes(1);
+    expect(report.summary).toBe("all_failed");
+    expect(report.ok).toBe(false);
+    // No backoff sleeps were issued for the non-retryable failure.
+    expect(transactionSleepMockState.sleepCalls.filter((ms) => ms === DEFAULT_BATCH_RETRY_BACKOFF_MS)).toHaveLength(0);
+  });
+
+  it("stops retrying after the configured budget and doubles the backoff", async () => {
+    mockSubmitTransaction.mockReset();
+    mockSubmitTransaction
+      .mockRejectedValue(Object.assign(new Error("rate limited"), { response: { status: 429 } }));
+
+    const result = await submitTransactionBatch(batchItems(1), {
+      horizonUrl: uniqueBatchUrl("exhaust"),
+      networkPassphrase: Networks.TESTNET,
+      maxRetries: 2,
+      retryBackoffMs: 250,
+    });
+
+    expect(result.status).toBe("ok");
+    if (result.status !== "ok") return;
+    const entry = result.data.results[0]!;
+    expect(entry.status).toBe("failed");
+    // 1 initial attempt + 2 retries.
+    expect(entry.attempts).toBe(1 + DEFAULT_BATCH_MAX_RETRIES);
+    expect(mockSubmitTransaction).toHaveBeenCalledTimes(3);
+    expect(transactionSleepMockState.sleepCalls).toContain(250);
+    expect(transactionSleepMockState.sleepCalls).toContain(500);
+  });
+
+  it("reports partial success when some items fail and others succeed", async () => {
+    mockSubmitTransaction.mockReset();
+    mockSubmitTransaction
+      .mockRejectedValueOnce(Object.assign(new Error("bad request"), { response: { status: 400 } }))
+      .mockImplementationOnce(() =>
+        Promise.resolve({ hash: "partial_ok", ledger: 9, envelope_xdr: "e", result_xdr: "r" }),
+      );
+
+    const result = await submitTransactionBatch(batchItems(2), {
+      horizonUrl: uniqueBatchUrl("partial"),
+      networkPassphrase: Networks.TESTNET,
+    });
+
+    expect(result.status).toBe("ok");
+    if (result.status !== "ok") return;
+    const report = result.data;
+    expect(report.succeeded).toBe(1);
+    expect(report.failed).toBe(1);
+    expect(report.summary).toBe("partial_success");
+    expect(report.ok).toBe(false);
+    expect(report.results[0]!.status).toBe("failed");
+    expect(report.results[1]!.status).toBe("success");
+  });
+});
+
+describe("batchSubmit — cancellation (#1092)", () => {
+  beforeEach(batchSubmitFixtures);
+
+  it("cancels remaining items while keeping completed results", async () => {
+    const items = batchItems(3);
+    const handle = submitBatchWithRateLimit(items, {
+      horizonUrl: uniqueBatchUrl("cancel"),
+      networkPassphrase: Networks.TESTNET,
+      onProgress: (p) => {
+        if (p.completed >= 1) handle.cancel();
+      },
+    });
+
+    const result = await handle.result;
+    expect(handle.status).toBe("cancelled");
+
+    expect(result.status).toBe("ok");
+    if (result.status !== "ok") return;
+    const report = result.data;
+
+    expect(report.succeeded).toBe(1);
+    expect(report.cancelled).toBe(2);
+    expect(report.total).toBe(3);
+    expect(report.summary).toBe("cancelled");
+    expect(report.ok).toBe(false);
+    expect(report.results[0]!.status).toBe("success");
+    expect(report.results[1]!.status).toBe("cancelled");
+    expect(report.results[2]!.status).toBe("cancelled");
+    // Only the first item reached Horizon.
+    expect(mockSubmitTransaction).toHaveBeenCalledTimes(1);
+    expect(handle.cancel()).toBe(false);
+  });
+
+  it("keeps a full-success batch unaffected by late cancel calls", async () => {
+    const handle = submitBatchWithRateLimit(batchItems(2), {
+      horizonUrl: uniqueBatchUrl("latecancel"),
+      networkPassphrase: Networks.TESTNET,
+    });
+    const result = await handle.result;
+    expect(handle.cancel()).toBe(false);
+    expect(result.status).toBe("ok");
+    if (result.status !== "ok") return;
+    expect(result.data.summary).toBe("all_success");
+  });
+});
+
+describe("batchSubmit — reusable runner (#1092)", () => {
+  beforeEach(batchSubmitFixtures);
+
+  it("submits multiple batches with remembered configuration", async () => {
+    const runner = createBatchSubmitRunner({
+      horizonUrl: uniqueBatchUrl("runner"),
+      networkPassphrase: Networks.TESTNET,
+    });
+
+    const first = await runner.submitAndAwait(batchItems(2));
+    const second = await runner.submitAndAwait(batchItems(1));
+
+    expect(first.status).toBe("ok");
+    expect(second.status).toBe("ok");
+    if (first.status !== "ok" || second.status !== "ok") return;
+    expect(first.data.succeeded).toBe(2);
+    expect(second.data.succeeded).toBe(1);
+    expect(mockSubmitTransaction).toHaveBeenCalledTimes(3);
+    // Default 1/sec pace: one wait fires between the two submits of the first batch.
+    const paceWaits = transactionSleepMockState.sleepCalls.filter((ms) => ms > 500);
+    expect(paceWaits.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("exposes live progress through the handle", async () => {
+    const runner = createBatchSubmitRunner({
+      horizonUrl: uniqueBatchUrl("handleprogress"),
+      networkPassphrase: Networks.TESTNET,
+    });
+    const handle = runner.submit(batchItems(2));
+    expect(handle.progress.total).toBe(2);
+    expect(handle.progress.pending).toBe(2);
+    await handle.result;
+    expect(handle.progress.completed).toBe(2);
+    expect(handle.progress.pending).toBe(0);
+  });
 });

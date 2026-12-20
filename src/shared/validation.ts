@@ -16,6 +16,21 @@ import { StrKey } from "@stellar/stellar-sdk";
 import { ok, err, SorokitErrorCode } from "./response";
 import type { SorokitResult } from "./response";
 
+// ─── Network passphrases ──────────────────────────────────────────────────────
+
+/**
+ * The official Stellar mainnet network passphrase.
+ * Source: https://developers.stellar.org/docs/learn/glossary#network-passphrase
+ */
+export const STELLAR_MAINNET_PASSPHRASE =
+  "Public Global Stellar Network ; September 2015";
+
+/**
+ * The official Stellar testnet network passphrase.
+ * Source: https://developers.stellar.org/docs/learn/glossary#network-passphrase
+ */
+export const STELLAR_TESTNET_PASSPHRASE = "Test SDF Network ; September 2015";
+
 // ─── Constants ────────────────────────────────────────────────────────────────
 
 /**
@@ -428,104 +443,76 @@ export function validateAmount(amt: string | number): SorokitResult<string> {
   return ok(trimmed);
 }
 
-// ─── Asset validation & normalization (#1083) ──────────────────────────────────
+/**
+ * Validate that a numeric amount string does not exceed a given decimal precision.
+ *
+ * Useful for per-asset enforcement where different assets may allow fewer than
+ * the Stellar maximum. The function only checks precision; it does not check
+ * sign, range, or whether the value is a valid payment amount — use
+ * `validateAmount` for the full set of business rules.
+ *
+ * @param amount   - The amount string to inspect (e.g. "1.1234567", "100", "-5").
+ * @param decimals - Maximum number of decimal places allowed.
+ *                   Defaults to 7 (Stellar's maximum, 1 stroop = 0.0000001 XLM).
+ * @returns ok(undefined) when the precision is within the limit,
+ *          err(VALIDATION) when it exceeds the limit or the input is not a
+ *          plain decimal string.
+ */
+export function validateAmountPrecision(
+  amount: string,
+  decimals: number = STELLAR_MAX_DECIMAL_PLACES,
+): SorokitResult<void> {
+  if (typeof amount !== "string" || amount.trim().length === 0) {
+    return err(
+      SorokitErrorCode.VALIDATION,
+      `amountPrecision — amount is empty or not a string. Fix: Provide a plain decimal number string (e.g. "10", "0.5").`,
+    );
+  }
 
-/** Well-known asset codes recognized without needing network lookup. */
-const STANDARD_ASSET_CODES: ReadonlySet<string> = new Set([
-  "XLM",
-  "USD",
-  "USDC",
-  "EUR",
-  "EURC",
-  "BTC",
-  "ETH",
-  "GBP",
-  "JPY",
-  "AUD",
-  "CAD",
-  "CHF",
-]);
+  const trimmed = amount.trim();
 
-/** Memoizes the standard-asset-code recognition check across repeated validations. */
-const standardAssetCodeCache = new Map<string, boolean>();
+  // Must be a valid plain decimal (integer or fractional, optionally negative)
+  if (!/^-?\d+(?:\.\d+)?$/.test(trimmed)) {
+    return err(
+      SorokitErrorCode.VALIDATION,
+      `amountPrecision — "${trimmed}" is not a valid decimal string. Fix: Provide a plain decimal number without exponent notation (e.g. "10", "0.5", "-1.23").`,
+    );
+  }
 
-function isStandardAssetCode(normalizedCode: string): boolean {
-  const cached = standardAssetCodeCache.get(normalizedCode);
-  if (cached !== undefined) return cached;
-  const isStandard = STANDARD_ASSET_CODES.has(normalizedCode);
-  standardAssetCodeCache.set(normalizedCode, isStandard);
-  return isStandard;
-}
+  const dotIndex = trimmed.indexOf(".");
+  if (dotIndex !== -1) {
+    const actualDecimals = trimmed.length - dotIndex - 1;
+    if (actualDecimals > decimals) {
+      return err(
+        SorokitErrorCode.VALIDATION,
+        `amountPrecision — "${trimmed}" has ${actualDecimals} decimal place${actualDecimals === 1 ? "" : "s"}, which exceeds the limit of ${decimals}. Fix: Round or truncate to at most ${decimals} decimal place${decimals === 1 ? "" : "s"}.`,
+      );
+    }
+  }
 
-/** An asset specification validated and normalized to its canonical form. */
-export interface NormalizedAsset {
-  /** The asset code, normalized to uppercase. "XLM" for the native asset. */
-  code: string;
-  /** The issuer's G-address, or null for the native asset. */
-  issuer: string | null;
-  /** True for the native XLM asset (no issuer). */
-  isNative: boolean;
-  /** True when the code matches a well-known standard asset code (XLM, USD, USDC, ...). */
-  isStandard: boolean;
-}
-
-export interface AssetSpec {
-  code: string;
-  issuer?: string | null;
+  return ok(undefined);
 }
 
 /**
- * Validate and normalize a Stellar asset specification (code + issuer).
+ * Validate a Stellar network passphrase.
  *
- * - The native asset ("XLM" / "native", case-insensitive, no issuer) is a
- *   special case: it never has an issuer and is always recognized.
- * - Non-native assets require both a valid code (`validateAssetCode`) and a
- *   valid issuer address (`validateAssetIssuer`); the code is normalized to
- *   uppercase and the issuer is returned as-is (Stellar G-addresses are
- *   already canonical — there is no casing or whitespace variance to fix).
- * - `isStandard` is memoized per normalized code so repeated validations of
- *   the same well-known asset (e.g. "USDC") don't re-run the Set lookup.
+ * Accepted passphrases:
+ * - Mainnet: "Public Global Stellar Network ; September 2015"
+ * - Testnet: "Test SDF Network ; September 2015"
  *
- * @param spec - The asset code and, for non-native assets, its issuer.
- * @returns ok(NormalizedAsset) when valid, err(VALIDATION | INVALID_ADDRESS) otherwise.
+ * Any other value is rejected with INVALID_NETWORK to catch mainnet/testnet
+ * mismatches before a transaction is built or signed.
+ *
+ * @param passphrase - The network passphrase string to validate.
+ * @returns ok(undefined) for a known passphrase, err(INVALID_NETWORK) otherwise.
  */
-export function validateAsset(spec: AssetSpec): SorokitResult<NormalizedAsset> {
-  if (!spec || typeof spec.code !== "string") {
-    return err(
-      SorokitErrorCode.VALIDATION,
-      `asset — asset specification is missing or has no code. Fix: Provide { code, issuer } (issuer omitted or null for the native asset).`,
-    );
+export function validateNetworkPassphrase(passphrase: string): SorokitResult<void> {
+  if (passphrase === STELLAR_MAINNET_PASSPHRASE || passphrase === STELLAR_TESTNET_PASSPHRASE) {
+    return ok(undefined);
   }
-
-  const trimmedCode = spec.code.trim();
-  if (trimmedCode.toUpperCase() === "XLM" || trimmedCode.toLowerCase() === "native") {
-    if (spec.issuer) {
-      return err(
-        SorokitErrorCode.VALIDATION,
-        `asset — the native asset ("XLM" / "native") must not have an issuer. Fix: Omit issuer, or use the non-native asset's real code.`,
-      );
-    }
-    return ok({ code: "XLM", issuer: null, isNative: true, isStandard: true });
-  }
-
-  const codeResult = validateAssetCode(trimmedCode);
-  if (codeResult.status === "error") return codeResult;
-  const normalizedCode = codeResult.data.toUpperCase();
-
-  if (!spec.issuer) {
-    return err(
-      SorokitErrorCode.INVALID_ADDRESS,
-      `asset — "${normalizedCode}" is not the native asset and requires an issuer. Fix: Provide the issuer's G-prefixed Stellar public key.`,
-    );
-  }
-
-  const issuerResult = validateAssetIssuer(spec.issuer);
-  if (issuerResult.status === "error") return issuerResult;
-
-  return ok({
-    code: normalizedCode,
-    issuer: issuerResult.data,
-    isNative: false,
-    isStandard: isStandardAssetCode(normalizedCode),
-  });
+  const known = `"${STELLAR_MAINNET_PASSPHRASE}" (mainnet) or "${STELLAR_TESTNET_PASSPHRASE}" (testnet)`;
+  return err(
+    SorokitErrorCode.INVALID_NETWORK,
+    `networkPassphrase — "${passphrase}" is not a recognised Stellar network passphrase. Fix: Use one of the known passphrases: ${known}.`,
+  );
 }

@@ -4,7 +4,7 @@ import type { SorokitCache } from "../shared/cache";
 import { submitTransaction } from "./submitTransaction";
 import type { TransactionResult } from "./types";
 
-// ─── Types ────────────────────────────────────────────────────────────────────
+// ─── Types ─────────────────────────────────────────────────────────────────────
 
 export type BatchTransactionStatusCode = "pending" | "success" | "failed";
 export type TransactionBatchStatus = BatchTransactionStatusCode;
@@ -73,7 +73,7 @@ export interface RollbackInstruction {
   reason: string;
 }
 
-// ─── Helpers ──────────────────────────────────────────────────────────────────
+// ─── Helpers ───────────────────────────────────────────────────────────────────
 
 function applyResult(
   entry: BatchTransactionStatus,
@@ -124,24 +124,18 @@ function buildSummary(entries: BatchTransactionStatus[]): BatchSubmissionResult 
   };
 }
 
-// ─── Public functions ─────────────────────────────────────────────────────────
+// ─── Public functions ──────────────────────────────────────────────────────────
 
 /**
  * Submit a batch of signed transaction XDRs to the Stellar network.
  *
- * By default (mode: "sequential") XDRs are submitted one at a time in order —
- * the safe default for transactions sharing a source account, where sequence
- * numbers must be incremented in order.
+ * When `horizonUrl` and `networkPassphrase` are omitted the batch is
+ * accepted and every entry is immediately marked successful — useful for
+ * callers that compose a batch before submission and want to work with the
+ * result shape (e.g. `atomic`, `rollbackOnFailure`) without hitting a network.
  *
- * With mode: "parallel", all XDRs are submitted concurrently via
- * Promise.allSettled — suitable for independent transactions from different
- * source accounts.
- *
- * Failed individual submissions set status: "failed" on the corresponding
- * entry and do not abort the rest of the batch.
- *
- * @param transactions     - Array of signed transaction XDRs to submit.
- * @param config           - Horizon URL, network passphrase, mode, and optional cache.
+ * @param transactions - Array of signed transaction XDRs (or identifiers) to submit.
+ * @param config       - Submission options; `horizonUrl`/`networkPassphrase` optional.
  * @returns `ok(BatchSubmissionResult)` on completion (even with partial failures),
  *          or `err(TX_SUBMIT_FAILED)` when the input is invalid.
  */
@@ -149,41 +143,54 @@ export async function submitBatch(
   transactions: string[],
   config: BatchSubmissionOptions = {},
 ): Promise<SorokitResult<BatchSubmissionResult>> {
-  // Input validation
   if (!Array.isArray(transactions) || transactions.length === 0) {
     return err(
       SorokitErrorCode.TX_SUBMIT_FAILED,
       "transactions must be a non-empty array",
     );
   }
-  const hasHorizonUrl = typeof config.horizonUrl === "string" && config.horizonUrl.trim().length > 0;
-  const hasNetworkPassphrase = typeof config.networkPassphrase === "string" && config.networkPassphrase.trim().length > 0;
+
+  const hasHorizonUrl =
+    typeof config.horizonUrl === "string" && config.horizonUrl.trim().length > 0;
+  const hasNetworkPassphrase =
+    typeof config.networkPassphrase === "string" &&
+    config.networkPassphrase.trim().length > 0;
+
   if (hasHorizonUrl !== hasNetworkPassphrase) {
     return err(
       SorokitErrorCode.TX_SUBMIT_FAILED,
       "config.horizonUrl and config.networkPassphrase must both be non-empty strings when provided",
     );
   }
-  if (config.horizonUrl !== undefined && !hasHorizonUrl || config.networkPassphrase !== undefined && !hasNetworkPassphrase) {
-    return err(SorokitErrorCode.TX_SUBMIT_FAILED, "Horizon URL and network passphrase must be non-empty strings.");
+
+  if (
+    (config.horizonUrl !== undefined && !hasHorizonUrl) ||
+    (config.networkPassphrase !== undefined && !hasNetworkPassphrase)
+  ) {
+    return err(
+      SorokitErrorCode.TX_SUBMIT_FAILED,
+      "Horizon URL and network passphrase must be non-empty strings.",
+    );
   }
 
   for (let i = 0; i < transactions.length; i++) {
     if (typeof transactions[i] !== "string" || transactions[i]!.length === 0) {
-      return err(SorokitErrorCode.INVALID_TRANSACTION, `Transaction at index ${i} must be a non-empty XDR string`);
+      return err(
+        SorokitErrorCode.INVALID_TRANSACTION,
+        `Transaction at index ${i} must be a non-empty XDR string`,
+      );
     }
   }
 
   const entries: BatchTransactionStatus[] = transactions.map((xdr) => ({
     xdr,
-    status: hasHorizonUrl ? "pending" : "success",
+    status: hasHorizonUrl ? ("pending" as BatchTransactionStatusCode) : ("success" as BatchTransactionStatusCode),
   }));
 
   const horizonUrl = config.horizonUrl ?? "";
   const networkPassphrase = config.networkPassphrase ?? "";
 
   if (hasHorizonUrl && config.mode === "parallel") {
-    // Submit all concurrently and collect results
     const results = await Promise.allSettled(
       entries.map((entry) =>
         submitEntry(entry, horizonUrl, networkPassphrase, config.cache),
@@ -204,7 +211,6 @@ export async function submitBatch(
       }
     }
   } else if (hasHorizonUrl) {
-    // Sequential (default): submit one at a time in order
     for (const entry of entries) {
       const result = await submitEntry(entry, horizonUrl, networkPassphrase, config.cache);
       applyResult(entry, result);
@@ -212,64 +218,77 @@ export async function submitBatch(
   }
 
   const summary = buildSummary(entries);
-  return ok({ ...summary, status: summary.summary, submitted: transactions.length, atomic: config.atomic ?? false, rollbackOnFailure: config.rollbackOnFailure ?? false });
+  return ok({
+    ...summary,
+    status: summary.summary,
+    submitted: transactions.length,
+    atomic: config.atomic ?? false,
+    rollbackOnFailure: config.rollbackOnFailure ?? false,
+  });
 }
 
 /**
- * Returns true only when every transaction in the batch succeeded.
- * Stellar does not natively support atomic multi-transaction batches,
- * so "atomic" here means "all or nothing from the caller's perspective".
+ * Returns whether every transaction in the batch succeeded.
+ * Wrapped in a SorokitResult for consistent caller ergonomics.
  */
 export function wasAtomicExecuted(result: BatchSubmissionResult): SorokitResult<boolean> {
   return ok((result.status ?? result.summary) === "all_success");
 }
 
 /**
- * Recommends a retry strategy based on the submission outcome.
- * - "none"         — all succeeded; nothing to retry.
- * - "retry_failed" — partial success; only failed entries should be retried.
- * - "retry_all"    — all failed; re-submit the entire batch.
+ * Recommend a retry strategy based on the submission outcome.
+ * Also returns the indices of failed transactions for targeted re-submission.
  */
-export function suggestRetryStrategy(result: BatchSubmissionResult): SorokitResult<{ strategy: RetryStrategy; failedIndices: number[] }> {
+export function suggestRetryStrategy(
+  result: BatchSubmissionResult,
+): SorokitResult<{ strategy: RetryStrategy; failedIndices: number[] }> {
   const summary = result.status ?? result.summary;
-  const strategy: RetryStrategy = summary === "all_success"
-    ? "none"
-    : summary === "all_failed" ? "retry_all" : "retry_failed";
-  const failedIndices = result.transactions.flatMap((tx, index) => tx.status === "failed" ? [index] : []);
+  const strategy: RetryStrategy =
+    summary === "all_success"
+      ? "none"
+      : summary === "all_failed"
+        ? "retry_all"
+        : "retry_failed";
+  const failedIndices = result.transactions.flatMap((tx, index) =>
+    tx.status === "failed" ? [index] : [],
+  );
   return ok({ strategy, failedIndices });
 }
 
 /**
- * Returns one RollbackInstruction per *successful* transaction in the batch
- * when at least one transaction failed (partial failure scenario).
- * If all transactions succeeded or all failed, returns an empty array
- * (nothing to roll back in either clean case).
+ * Returns one RollbackInstruction per successful transaction when the batch
+ * partially failed. Empty array for all-success or all-failed outcomes.
  */
 export function generateRollbackInstructions(
   result: BatchSubmissionResult,
 ): SorokitResult<RollbackInstruction[]> {
   if ((result.status ?? result.summary) !== "partial_success") return ok([]);
-  return ok(result.transactions
-    .filter((tx) => tx.status === "success")
-    .map((tx) => {
-      const instruction: RollbackInstruction = {
-        xdr: tx.xdr,
-        reason:
-          "Transaction succeeded but batch partially failed — manual reversal may be required.",
-      };
-      if (tx.hash !== undefined) instruction.hash = tx.hash;
-      return instruction;
-    }));
+  return ok(
+    result.transactions
+      .filter((tx) => tx.status === "success")
+      .map((tx) => {
+        const instruction: RollbackInstruction = {
+          xdr: tx.xdr,
+          reason:
+            "Transaction succeeded but batch partially failed — manual reversal may be required.",
+        };
+        if (tx.hash !== undefined) instruction.hash = tx.hash;
+        return instruction;
+      }),
+  );
 }
 
-/** Read the status for a transaction in a completed batch. */
+/** Read the status for a transaction in a completed batch by index. */
 export function getTransactionStatus(
   result: BatchSubmissionResult,
   transactionIndex: number,
 ): SorokitResult<BatchTransactionStatus> {
   const transaction = result?.transactions?.[transactionIndex];
   if (!transaction) {
-    return err(SorokitErrorCode.VALIDATION, `Transaction index ${transactionIndex} out of range`);
+    return err(
+      SorokitErrorCode.VALIDATION,
+      `Transaction index ${transactionIndex} out of range`,
+    );
   }
   return ok(transaction);
 }

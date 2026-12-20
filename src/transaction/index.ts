@@ -434,8 +434,8 @@ export {
 export type {
   BatchSubmissionResult,
   BatchTransactionStatus,
-  BatchSubmissionOptions,
-  TransactionBatchStatus,
+  BatchConfig as BatchSubmissionOptions,
+  BatchTransactionStatus as TransactionBatchStatus,
 } from "./batchSubmitter";
 export {
   buildTimeLockTransaction,
