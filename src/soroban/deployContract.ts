@@ -15,11 +15,13 @@ import {
   retryWithBackoff,
   toMessage,
 } from "../shared";
+import { mapRpcError } from "../shared/errorMapping";
 import { DEFAULT_TX_TIMEOUT_SECONDS } from "../shared/constants";
 import type { ResolvedNetworkConfig } from "../shared/types";
 import type { PreparedContractCall } from "./types";
 import { createHorizonServer, createSorobanServer } from "../shared/serverFactory";
 import { validateDeployConfig } from "./validateDeployConfig";
+import { validateNetworkPassphrase } from "../shared/validation";
 
 const MAX_WASM_SIZE = 256 * 1024; // 256 KB
 
@@ -61,6 +63,10 @@ export async function buildContractDeploy(
     salt: options?.salt,
   });
   if (configResult.status === "error") return configResult;
+
+  // Validate network passphrase before any network call.
+  const networkResult = validateNetworkPassphrase(options.networkConfig.networkPassphrase);
+  if (networkResult.status === "error") return networkResult;
 
   // Validate WASM presence — callers without type checking can reach here with
   // an unread or empty file buffer.
@@ -165,9 +171,11 @@ export async function buildContractDeploy(
         cause
       );
     }
+    // Decode any numeric JSON-RPC 2.0 error code carried by the exception
+    const rpcMapped = mapRpcError(cause);
     return err(
-      SorokitErrorCode.TX_BUILD_FAILED,
-      `Failed to build contract deployment: ${toMessage(cause)}`,
+      rpcMapped.code,
+      `Failed to build contract deployment: ${rpcMapped.message}`,
       cause
     );
   }

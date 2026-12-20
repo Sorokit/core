@@ -310,7 +310,7 @@ export function assessTransactionXdrSize(
   const overWarning = actualBytes > warningBytes;
   const opCount = options?.operationCount ?? 0;
   const tips = sizeOptimizationTips(opCount, options?.hasTextMemo === true);
-  const base = `Transaction XDR size: ${actualBytes} bytes (limit ${limitBytes} bytes, ${percentOfBudget}% of budget; warning threshold ${warningBytes} bytes).`;
+  const base = `Transaction XDR size: ${actualBytes} bytes (actual), limit ${limitBytes} bytes, ${percentOfBudget}% of budget (warning threshold ${warningBytes} bytes).`;
   const message = overLimit
     ? `${base} Exceeds size budget; Stellar network hard limit is ~104,000 bytes and submission may fail. ${tips}`
     : overWarning

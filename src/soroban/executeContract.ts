@@ -18,6 +18,7 @@ import type { ResolvedNetworkConfig } from "../shared/types";
 import type { ContractStateTracker, SorobanPollConfig } from "./types";
 import { extractContractCallIdentity } from "./contractCallIdentity";
 import { createHorizonServer, createSorobanServer } from "../shared/serverFactory";
+import { mapRpcError } from "../shared/errorMapping";
 
 function describeContractSubmissionFailure(cause: unknown): string {
   if (isXdrInvalidError(cause)) {
@@ -155,13 +156,16 @@ export async function executeContract(
       hash,
     });
   } catch (cause) {
-    const message = describeContractSubmissionFailure(cause);
+    const rpcMapped = mapRpcError(cause);
+    const describeMessage = describeContractSubmissionFailure(cause);
+    const message = `${describeMessage}${rpcMapped.message !== describeMessage ? ` (RPC: ${rpcMapped.message})` : ""}`;
     logger?.warn("soroban.execute.submit", {
       operation: "soroban.execute.submit",
       status: "error",
       errorMessage: message,
     });
-    return err(SorokitErrorCode.CONTRACT_INVOKE_FAILED, message, cause);
+    // Decode any numeric JSON-RPC 2.0 error code carried by the exception
+    return err(rpcMapped.code, message, cause);
   }
 
   // ── Poll ───────────────────────────────────────────────────────────────────
@@ -245,13 +249,16 @@ export async function executeContract(
     });
     return err(SorokitErrorCode.CONTRACT_INVOKE_FAILED, message);
   } catch (cause) {
-    const message = describeContractPollingFailure(cause);
+    const rpcMapped = mapRpcError(cause);
+    const describeMessage = describeContractPollingFailure(cause);
+    const message = `${describeMessage}${rpcMapped.message !== describeMessage ? ` (RPC: ${rpcMapped.message})` : ""}`;
     logger?.warn("soroban.execute.poll", {
       operation: "soroban.execute.poll",
       status: "error",
       hash,
       errorMessage: message,
     });
-    return err(SorokitErrorCode.CONTRACT_INVOKE_FAILED, message, cause);
+    // Decode any numeric JSON-RPC 2.0 error code carried by the exception
+    return err(rpcMapped.code, message, cause);
   }
 }
