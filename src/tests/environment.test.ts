@@ -2,7 +2,10 @@ import { describe, it, expect } from "vitest";
 import {
   isBrowser,
   isNode,
+  isReactNative,
   getEnvironment,
+  getEnvironmentDefaults,
+  applyEnvironmentPolyfills,
   timers,
   crypto as envCrypto,
   getStorage,
@@ -55,5 +58,39 @@ describe("environment abstraction", () => {
     expect(memStorage.getItem("a")).toBe("1");
     memStorage.clear();
     expect(memStorage.getItem("a")).toBeNull();
+  });
+
+  it("does not detect React Native in this (Node) test environment", () => {
+    expect(isReactNative()).toBe(false);
+  });
+
+  it("applies the correct defaults per environment", () => {
+    expect(getEnvironmentDefaults("browser")).toEqual({
+      storage: "localStorage",
+      hasSyncCrypto: true,
+      requestTimeoutMs: 15_000,
+    });
+    expect(getEnvironmentDefaults("react-native")).toEqual({
+      storage: "asyncStorage",
+      hasSyncCrypto: false,
+      requestTimeoutMs: 20_000,
+    });
+    expect(getEnvironmentDefaults("node").storage).toBe("memory");
+  });
+
+  it("applies the current environment's defaults when none is specified", () => {
+    expect(getEnvironmentDefaults()).toEqual(getEnvironmentDefaults(getEnvironment()));
+  });
+
+  it("supports overriding individual default fields", () => {
+    const defaults = getEnvironmentDefaults("node", { requestTimeoutMs: 5_000 });
+    expect(defaults.requestTimeoutMs).toBe(5_000);
+    expect(defaults.storage).toBe("memory");
+  });
+
+  it("applies polyfills silently and idempotently", () => {
+    expect(() => applyEnvironmentPolyfills()).not.toThrow();
+    expect(() => applyEnvironmentPolyfills()).not.toThrow();
+    expect(typeof globalThis.crypto?.getRandomValues).toBe("function");
   });
 });
