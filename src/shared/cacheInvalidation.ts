@@ -67,7 +67,15 @@ export interface CacheKeyMapping {
  * Operation that modifies account or contract state.
  */
 export interface StateModifyingOperation {
-  type: "payment" | "trustline" | "account_merge" | "set_options" | "create_account" | "bump_sequence" | "claim_claimable_balance" | "contract_write";
+  type:
+    | "payment"
+    | "trustline"
+    | "account_merge"
+    | "set_options"
+    | "create_account"
+    | "bump_sequence"
+    | "claim_claimable_balance"
+    | "contract_write";
   affectedAccount?: string;
   affectedAssets?: string[];
   affectedContracts?: string[];
@@ -78,7 +86,8 @@ export interface StateModifyingOperation {
  * Horizon event that indicates cache invalidation should occur.
  */
 export interface HorizonInvalidationEvent {
-  type: "transaction_confirmed" | "account_modified" | "trustline_modified" | "contract_state_changed";
+  type:
+    "transaction_confirmed" | "account_modified" | "trustline_modified" | "contract_state_changed";
   affectedAccount?: string;
   affectedAssets?: string[];
   affectedContracts?: string[];
@@ -113,59 +122,59 @@ export interface InvalidationStats {
 
 const ADAPTIVE_TTL_CONFIG: Record<DataType, AdaptiveTtlConfig> = {
   account: {
-    baseTtlMs: 30_000,        // 30 seconds
-    minTtlMs: 5_000,           // 5 seconds
-    maxTtlMs: 60_000,          // 1 minute
+    baseTtlMs: 30_000, // 30 seconds
+    minTtlMs: 5_000, // 5 seconds
+    maxTtlMs: 60_000, // 1 minute
   },
   balance: {
-    baseTtlMs: 30_000,         // 30 seconds
-    minTtlMs: 5_000,           // 5 seconds
-    maxTtlMs: 60_000,          // 1 minute
+    baseTtlMs: 30_000, // 30 seconds
+    minTtlMs: 5_000, // 5 seconds
+    maxTtlMs: 60_000, // 1 minute
   },
   trustline: {
-    baseTtlMs: 60_000,         // 1 minute
-    minTtlMs: 10_000,          // 10 seconds
-    maxTtlMs: 300_000,         // 5 minutes
+    baseTtlMs: 60_000, // 1 minute
+    minTtlMs: 10_000, // 10 seconds
+    maxTtlMs: 300_000, // 5 minutes
   },
   operations: {
-    baseTtlMs: 60_000,         // 1 minute
-    minTtlMs: 30_000,          // 30 seconds
-    maxTtlMs: 600_000,         // 10 minutes
+    baseTtlMs: 60_000, // 1 minute
+    minTtlMs: 30_000, // 30 seconds
+    maxTtlMs: 600_000, // 10 minutes
   },
   effects: {
-    baseTtlMs: 60_000,         // 1 minute
-    minTtlMs: 30_000,          // 30 seconds
-    maxTtlMs: 600_000,         // 10 minutes
+    baseTtlMs: 60_000, // 1 minute
+    minTtlMs: 30_000, // 30 seconds
+    maxTtlMs: 600_000, // 10 minutes
   },
   offers: {
-    baseTtlMs: 120_000,        // 2 minutes
-    minTtlMs: 30_000,          // 30 seconds
-    maxTtlMs: 600_000,         // 10 minutes
+    baseTtlMs: 120_000, // 2 minutes
+    minTtlMs: 30_000, // 30 seconds
+    maxTtlMs: 600_000, // 10 minutes
   },
   trades: {
-    baseTtlMs: 300_000,        // 5 minutes
-    minTtlMs: 60_000,          // 1 minute
-    maxTtlMs: 1_800_000,       // 30 minutes
+    baseTtlMs: 300_000, // 5 minutes
+    minTtlMs: 60_000, // 1 minute
+    maxTtlMs: 1_800_000, // 30 minutes
   },
   contract_read: {
-    baseTtlMs: 60_000,         // 1 minute
-    minTtlMs: 10_000,          // 10 seconds
-    maxTtlMs: 300_000,         // 5 minutes
+    baseTtlMs: 60_000, // 1 minute
+    minTtlMs: 10_000, // 10 seconds
+    maxTtlMs: 300_000, // 5 minutes
   },
   contract_metadata: {
-    baseTtlMs: 3_600_000,      // 1 hour
-    minTtlMs: 600_000,         // 10 minutes
-    maxTtlMs: 7_200_000,       // 2 hours
+    baseTtlMs: 3_600_000, // 1 hour
+    minTtlMs: 600_000, // 10 minutes
+    maxTtlMs: 7_200_000, // 2 hours
   },
   fee_estimate: {
-    baseTtlMs: 300_000,        // 5 minutes
-    minTtlMs: 60_000,          // 1 minute
-    maxTtlMs: 600_000,         // 10 minutes
+    baseTtlMs: 300_000, // 5 minutes
+    minTtlMs: 60_000, // 1 minute
+    maxTtlMs: 600_000, // 10 minutes
   },
   transaction: {
-    baseTtlMs: 300_000,        // 5 minutes
-    minTtlMs: 60_000,          // 1 minute
-    maxTtlMs: 1_800_000,       // 30 minutes
+    baseTtlMs: 300_000, // 5 minutes
+    minTtlMs: 60_000, // 1 minute
+    maxTtlMs: 1_800_000, // 30 minutes
   },
 };
 
@@ -175,9 +184,7 @@ const ADAPTIVE_TTL_CONFIG: Record<DataType, AdaptiveTtlConfig> = {
  * Determines which cache keys are affected by a state-modifying operation.
  * This enables targeted invalidation rather than clearing the entire cache.
  */
-export function getAffectedCacheKeys(
-  operation: StateModifyingOperation,
-): CacheKeyMapping {
+export function getAffectedCacheKeys(operation: StateModifyingOperation): CacheKeyMapping {
   const mapping: CacheKeyMapping = {
     account: [],
     balance: [],
@@ -260,10 +267,7 @@ export function createInvalidationPattern(dataType: DataType, account?: string):
  * @param frequencyHint Optional hint about access patterns (0-1, where 1 is high frequency)
  * @returns TTL in milliseconds
  */
-export function calculateAdaptiveTtl(
-  dataType: DataType,
-  frequencyHint?: number,
-): number {
+export function calculateAdaptiveTtl(dataType: DataType, frequencyHint?: number): number {
   const config = ADAPTIVE_TTL_CONFIG[dataType];
   if (!config) return 60_000; // Fallback to 1 minute
 
@@ -336,9 +340,7 @@ export class CacheInvalidationManager {
    * Invalidates cache after a state-modifying operation.
    * Strategy determines scope and timing of invalidation.
    */
-  public invalidateAfterOperation(
-    operation: StateModifyingOperation,
-  ): void {
+  public invalidateAfterOperation(operation: StateModifyingOperation): void {
     this.operationQueue.push(operation);
 
     switch (this.strategy) {
@@ -380,10 +382,7 @@ export class CacheInvalidationManager {
    * Starts listening to Horizon events for real-time cache invalidation.
    * Only effective with "aggressive" strategy.
    */
-  public startHorizonEventListening(
-    account?: string,
-    pollingIntervalMs?: number,
-  ): void {
+  public startHorizonEventListening(account?: string, pollingIntervalMs?: number): void {
     if (this.strategy !== "aggressive") {
       this.logger?.debug("cache.invalidation.horizon_listening_disabled", {
         reason: "strategy is not aggressive",
@@ -583,9 +582,7 @@ export class CacheInvalidationManager {
     return keys;
   }
 
-  private flattenAffectedKeys(
-    mapping: CacheKeyMapping,
-  ): Record<string, string[]> {
+  private flattenAffectedKeys(mapping: CacheKeyMapping): Record<string, string[]> {
     return {
       account: mapping.account,
       balance: mapping.balance,
@@ -633,4 +630,130 @@ export function invalidateAccountCachesForTransaction(
   for (const key of keys) {
     cache.invalidate(key);
   }
+}
+
+// ─── Invalidation Hooks (#1130) ────────────────────────────────────────────────
+
+/**
+ * Event types that can trigger a registered invalidation hook.
+ * `(string & {})` allows consumers to register hooks for their own custom event names
+ * while still getting autocomplete for the built-in ones.
+ */
+export type InvalidationEventType =
+  | "account_change"
+  | "balance_change"
+  | "trustline_change"
+  | "contract_upgrade"
+  | "contract_state_change"
+  | "transaction_confirmed"
+  | (string & {});
+
+export interface InvalidationHookEvent {
+  type: InvalidationEventType;
+  affectedAccount?: string;
+  affectedContracts?: string[];
+  timestamp: number;
+  [key: string]: unknown;
+}
+
+export type InvalidationHandler = (event: InvalidationHookEvent) => void | Promise<void>;
+
+/**
+ * Checks whether an event type matches a registration pattern.
+ * Patterns support a single trailing `*` wildcard (e.g. `"contract_*"` matches
+ * `"contract_upgrade"` and `"contract_state_change"`); `"*"` alone matches everything.
+ */
+export function matchesInvalidationPattern(pattern: string, eventType: string): boolean {
+  if (pattern === "*") return true;
+  if (!pattern.includes("*")) return pattern === eventType;
+  if (pattern.endsWith("*")) return eventType.startsWith(pattern.slice(0, -1));
+  // Wildcard elsewhere (e.g. "*_change"): convert to a full-pattern regex.
+  const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*");
+  return new RegExp(`^${escaped}$`).test(eventType);
+}
+
+/**
+ * Registry for proactive, event-driven cache invalidation hooks.
+ *
+ * Unlike {@link CacheInvalidationManager}, which reacts to known Horizon event types
+ * and state-modifying operations, this registry lets consumers register their own
+ * handlers for arbitrary (optionally wildcarded) event patterns — e.g. "contract
+ * upgraded", "account change", or any application-defined event — and have the SDK
+ * invoke every matching handler (in registration order) when that event fires.
+ */
+export class InvalidationHookRegistry {
+  private readonly handlers = new Map<string, Set<InvalidationHandler>>();
+  private readonly logger: SorokitLogger | undefined;
+
+  constructor(logger?: SorokitLogger) {
+    this.logger = logger;
+  }
+
+  /**
+   * Register a handler for an event pattern. Returns an unregister function.
+   */
+  public register(pattern: string, handler: InvalidationHandler): () => void {
+    let set = this.handlers.get(pattern);
+    if (!set) {
+      set = new Set();
+      this.handlers.set(pattern, set);
+    }
+    set.add(handler);
+    return () => {
+      set?.delete(handler);
+      if (set && set.size === 0) {
+        this.handlers.delete(pattern);
+      }
+    };
+  }
+
+  /** Remove every handler registered for a given pattern (or all handlers if omitted). */
+  public unregister(pattern?: string): void {
+    if (pattern === undefined) {
+      this.handlers.clear();
+      return;
+    }
+    this.handlers.delete(pattern);
+  }
+
+  /** Number of currently registered handlers, across all patterns. */
+  public get size(): number {
+    let total = 0;
+    for (const set of this.handlers.values()) total += set.size;
+    return total;
+  }
+
+  /**
+   * Emit an event: every handler whose pattern matches `event.type` is invoked.
+   * Handlers run concurrently; a handler's error is logged (not thrown) so one
+   * failing handler never blocks cleanup in the others. Async handlers are awaited,
+   * so callers that need to know invalidation has fully settled can `await emit(...)`.
+   */
+  public async emit(event: InvalidationHookEvent): Promise<void> {
+    const matched: InvalidationHandler[] = [];
+    for (const [pattern, set] of this.handlers) {
+      if (matchesInvalidationPattern(pattern, event.type)) {
+        matched.push(...set);
+      }
+    }
+
+    await Promise.all(
+      matched.map(async (handler) => {
+        try {
+          await handler(event);
+        } catch (cause) {
+          this.logger?.warn(`Invalidation hook for event "${event.type}" threw and was ignored`, {
+            error: cause instanceof Error ? cause.message : String(cause),
+          });
+        }
+      }),
+    );
+  }
+}
+
+/**
+ * Create a new, empty invalidation hook registry.
+ */
+export function createInvalidationHookRegistry(logger?: SorokitLogger): InvalidationHookRegistry {
+  return new InvalidationHookRegistry(logger);
 }
