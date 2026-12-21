@@ -2196,7 +2196,7 @@ export type { LazyModule, LazyModuleName } from "./lazy";
 // The unrelated #456 stub module (src/governance/, permanent no-op
 // placeholders that never implemented anything real) previously also
 // exported a `getVotingPower`, forcing this one to be aliased as
-// `getGovernanceVotingPower`. #788 removed that stub module and
+// the prior aliased governance voting-power export. #788 removed that stub module and
 // consolidated governance into this one, real implementation, so the
 // alias is no longer needed: this is exported unaliased, matching
 // "sorokit-core/integration" and client.integration.
@@ -2511,3 +2511,33 @@ export type {
   HedgeEffectivenessReport,
   TrackedInsurancePosition,
 } from "./utilities/portfolioInsurance";
+
+// ─── Automated Investment Strategies (#1162, #1163, #1165, #1168) ─────────
+export {
+  DcaStrategy,
+  createDcaStrategy,
+  calculateDcaCostBasis,
+  compareDcaToLumpSum,
+} from "./utilities/dca";
+export type { DcaPurchase, DcaStrategyConfig, DcaPerformance } from "./utilities/dca";
+export {
+  ProfitTakingStrategy,
+  createProfitTakingStrategy,
+  calculateRealizedGain,
+} from "./utilities/profitTaking";
+export type { ProfitTarget, ProfitTakingExecution, ProfitTakingExecutor, ProfitTakingConfig } from "./utilities/profitTaking";
+export {
+  TrailingStopStrategy,
+  createTrailingStopStrategy,
+  calculateTrailingStop,
+} from "./utilities/trailingStop";
+export type { TrailingStopPosition, TrailingStopExecution, TrailingStopExecutor, TrailingStopConfig } from "./utilities/trailingStop";
+export {
+  scoreSentiment,
+  classifySentiment,
+  analyzeSentiment,
+  calculateCompositeSentiment,
+  fetchAndAnalyzeSentiment,
+  calculateSentimentPriceCorrelation,
+} from "./utilities/sentimentAnalysis";
+export type { SentimentLabel, SentimentSample, SentimentSource, SentimentSummary, PriceSentimentPoint } from "./utilities/sentimentAnalysis";
