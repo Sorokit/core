@@ -2195,12 +2195,13 @@ export type { LazyModule, LazyModuleName } from "./lazy";
 // â”€â”€â”€ On-chain governance (#686, #785, #788) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // The unrelated #456 stub module (src/governance/, permanent no-op
 // placeholders that never implemented anything real) previously also
-// exported a `getVotingPower`, forcing this one to be aliased as
-// `getGovernanceVotingPower`. #788 removed that stub module and
+// exported a `getVotingPower`, forcing this implementation to use a
+// different public name. #788 removed that stub module and
 // consolidated governance into this one, real implementation, so the
 // alias is no longer needed: this is exported unaliased, matching
 // "sorokit-core/integration" and client.integration.
 export {
+  calculateVotingPowerFromStroops,
   configureGovernance,
   createHttpGovernanceProvider,
   getProposal,
@@ -2212,6 +2213,8 @@ export {
   PROPOSAL_STATUSES,
   TERMINAL_PROPOSAL_STATUSES,
 } from "./integration/governance";
+export { getTrackedBridgeTransfer, initiateBridgeTransfer, monitorBridgeTransfer, trackBridgeTransfer } from "./integration/bridges";
+export type { BridgeLeg, BridgeOptions, BridgeProvider, BridgeStatus, BridgeTransfer } from "./integration/bridges";
 export type {
   GovernanceCallOptions,
   GovernanceNetwork,

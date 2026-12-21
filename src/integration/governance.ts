@@ -89,6 +89,20 @@ export interface VotingPower {
   power: bigint;
 }
 
+/** Sum held and delegated voting weight without losing integer precision. */
+export function calculateVotingPowerFromStroops(held: bigint | number | string, delegated: bigint | number | string = 0n): bigint {
+  const units = (value: bigint | number | string, field: string): bigint => {
+    if (typeof value === "bigint") return value;
+    if (typeof value === "number" && Number.isSafeInteger(value)) return BigInt(value);
+    if (typeof value === "string" && /^\d+$/.test(value.trim())) return BigInt(value.trim());
+    throw new RangeError(`${field} must be a non-negative integer number of stroops`);
+  };
+  const base = units(held, "held");
+  const delegatedUnits = units(delegated, "delegated");
+  if (base < 0n || delegatedUnits < 0n) throw new RangeError("Voting power cannot be negative");
+  return base + delegatedUnits;
+}
+
 /** One proposal a voter has cast a vote on (issue #785). */
 export interface UserVoteRecord {
   proposalId: ProposalId;

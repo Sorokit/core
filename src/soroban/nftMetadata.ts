@@ -44,6 +44,8 @@ export interface NftMetadataOptions {
   fetchFn?: typeof fetch | undefined;
   /** Request timeout in milliseconds (default: 10000) */
   timeoutMs?: number | undefined;
+  /** HTTP gateway used to resolve ipfs:// metadata URIs. */
+  ipfsGateway?: string | undefined;
 }
 
 /** Default cache capacity for LRU eviction */
@@ -117,8 +119,36 @@ export function clearNftMetadataCache(): void {
 /**
  * Build a cache key for NFT metadata.
  */
-function buildCacheKey(assetId: string): string {
-  return `nft:metadata:${assetId}`;
+function buildCacheKey(assetId: string, uri: string): string {
+  return `nft:metadata:${assetId}:${uri}`;
+}
+
+/** Convert IPFS and legacy /ipfs/ paths to a fetchable gateway URL. */
+export function resolveNftMetadataUri(uri: string, gateway = "https://ipfs.io/ipfs/"): string {
+  const base = gateway.endsWith("/") ? gateway : `${gateway}/`;
+  if (uri.startsWith("ipfs://")) return `${base}${uri.slice(7).replace(/^ipfs\//, "")}`;
+  if (uri.startsWith("/ipfs/")) return `${base}${uri.slice(6)}`;
+  return uri;
+}
+
+/** Parse inline JSON or a data:application/json URI from token storage. */
+export function parseNftMetadataValue(value: unknown): Record<string, unknown> | undefined {
+  if (typeof value === "string") {
+    const text = value.trim();
+    if (text.startsWith("data:application/json")) {
+      try {
+        const comma = text.indexOf(",");
+        const payload = text.slice(comma + 1);
+        const decoded = text.slice(0, comma).includes(";base64") ? atob(payload) : decodeURIComponent(payload);
+        return parseNftMetadataValue(decoded);
+      } catch { return undefined; }
+    }
+    try {
+      const parsed: unknown = JSON.parse(text);
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : undefined;
+    } catch { return undefined; }
+  }
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 }
 
 /**
@@ -158,12 +188,28 @@ export async function getNftMetadata(
 
   const cache = options?.cache ?? getDefaultCache();
   const ttlMs = options?.ttlMs ?? DEFAULT_TTL_MS;
-  const cacheKey = buildCacheKey(assetId);
+  const cacheKey = buildCacheKey(assetId, uri);
 
   // Check cache
   const cached = cache.get(cacheKey) as NftMetadata | undefined;
   if (cached) {
     return ok(cached);
+  }
+
+  const inline = parseNftMetadataValue(uri);
+  if (inline) {
+    const metadata: NftMetadata = {
+      assetId,
+      name: typeof inline.name === "string" ? inline.name : undefined,
+      description: typeof inline.description === "string" ? inline.description : undefined,
+      image: typeof inline.image === "string" ? inline.image : undefined,
+      proxyImage: typeof inline.image === "string" && options?.mediaProxyUrl ? buildProxyUrl(inline.image, options.mediaProxyUrl) : undefined,
+      metadataUri: uri,
+      attributes: Array.isArray(inline.attributes) ? inline.attributes as NftMetadata["attributes"] : undefined,
+      fetchedAt: Date.now(),
+    };
+    cache.set(cacheKey, metadata, ttlMs);
+    return ok(metadata);
   }
 
   const fetchFn = options?.fetchFn ?? globalThis.fetch;
@@ -175,7 +221,7 @@ export async function getNftMetadata(
 
     let response: Response;
     try {
-      response = await fetchFn(uri, {
+      response = await fetchFn(resolveNftMetadataUri(uri, options?.ipfsGateway), {
         signal: controller.signal,
         headers: { Accept: "application/json" },
       });
