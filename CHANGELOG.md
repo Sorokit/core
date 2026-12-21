@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Cache invalidation conflict resolution (#1179): `createInvalidationConflictResolver()` in `src/shared/conflictResolution.ts` applies invalidate/update messages to a `SorokitCache`, detects late or concurrent ones, and resolves them with last-write-wins (version, then timestamp) or a custom strategy, logging each conflict. Exported from the root.
 - Wallet state manager (#1006): `WalletStateManager` / `saveWalletState()` in `src/wallet/stateManager.ts` persists wallet connections, active accounts, and user settings across reloads with encryption.
 - Wallet upgrade helper (#1005): `checkWalletVersion()` in `src/wallet/versionCheck.ts` detects and warns on outdated wallet extensions below minimum supported versions.
 - Wallet security checklist (#1004): Comprehensive audit checklist in `docs/wallet-security-checklist.md` covering key protection, backups, and network verification.

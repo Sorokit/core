@@ -1365,6 +1365,20 @@ export type {
   InvalidationStats,
 } from "./shared/cacheInvalidation";
 
+export {
+  createInvalidationConflictResolver,
+  lastWriteWins,
+} from "./shared/conflictResolution";
+export type {
+  CacheInvalidationMessage,
+  ConflictStrategy,
+  ConflictResolverConfig,
+  ConflictResolverStats,
+  InvalidationConflictResolver,
+  ConflictResolutionOutcome,
+  ConflictResolutionResult,
+} from "./shared/conflictResolution";
+
 export { createTracedLogger } from "./shared/logger";
 export type { LogLevel, LoggerOptions, SorokitLogger } from "./shared/logger";
 export {
