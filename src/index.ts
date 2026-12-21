@@ -2511,3 +2511,113 @@ export type {
   HedgeEffectivenessReport,
   TrackedInsurancePosition,
 } from "./utilities/portfolioInsurance";
+
+// ─── Staking Pool Integration (#1149) ────────────────────────────────────────
+export {
+  DEFAULT_ANNUAL_SECONDS,
+  DEFAULT_STAKING_COMPOUNDING_PERIODS,
+  StakingPoolManager,
+  createStakingPoolManager,
+  calculateStakingApr,
+  calculateStakingApy,
+  calculateAccruedStakingRewards,
+  buildStakeTransactionPlan,
+  buildUnstakeTransactionPlan,
+  buildClaimRewardsTransactionPlan,
+} from "./utilities/staking";
+export type {
+  StakingPoolRates,
+  StakingContractClient,
+  StakePosition,
+  StakingRewardRecord,
+  StakingApyMetrics,
+  StakingPerformanceSummary,
+  StakingOperationDescriptor,
+  StakingTransactionPlan,
+  StakeInput,
+  UnstakeInput,
+  ClaimStakingRewardsInput,
+  StakeOperationResult,
+  UnstakeOperationResult,
+  ClaimRewardsResult,
+  StakingHistoryFilter,
+  StakingPoolManagerConfig,
+} from "./utilities/staking";
+
+// ─── Yield Farming Helpers (#1150) ───────────────────────────────────────────
+export {
+  DEFAULT_FARM_COMPOUNDING_PERIODS,
+  DEFAULT_ESTIMATED_STEP_GAS_XLM,
+  YieldFarmTracker,
+  createYieldFarmTracker,
+  calculateYieldFarmApy,
+  calculateYieldReturns,
+  fetchPoolApyData,
+  buildEnterFarmSequence,
+  buildCompoundFarmSequence,
+  buildExitFarmSequence,
+} from "./utilities/yieldFarming";
+export type {
+  FarmAsset,
+  YieldFarmPool,
+  YieldFarmDataProvider,
+  FarmOperationKind,
+  YieldFarmStep,
+  YieldFarmSequence,
+  YieldApyBreakdown,
+  YieldReturnsEstimate,
+  FarmingPosition,
+  FarmingPositionFilter,
+  EnterFarmParams,
+  CompoundFarmParams,
+  ExitFarmParams,
+  EstimateYieldReturnsParams,
+} from "./utilities/yieldFarming";
+
+// ─── Flash Loan Pattern Support (#1152) ──────────────────────────────────────
+export {
+  DEFAULT_FLASH_LOAN_FEE_BPS,
+  FlashLoanStateTracker,
+  createFlashLoanTracker,
+  calculateFlashLoanFee,
+  validateFlashLoanRepayment,
+  buildFlashLoanSequence,
+  executeFlashLoan,
+} from "./utilities/flashLoans";
+export type {
+  FlashLoanStatus,
+  FlashLoanAsset,
+  FlashLoanFeeBreakdown,
+  FlashLoanActionOperation,
+  FlashLoanOperation,
+  FlashLoanSequence,
+  FlashLoanBuildParams,
+  FlashLoanStateTransition,
+  FlashLoanStateRecord,
+  FlashLoanStats,
+  FlashLoanExecutionCallbacks,
+  FlashLoanExecutionResult,
+} from "./utilities/flashLoans";
+
+// ─── Arbitrage Detection and Execution (#1153) ───────────────────────────────
+export {
+  DEFAULT_ARBITRAGE_SLIPPAGE_BPS,
+  evaluateArbitrageLeg,
+  calculateArbitrageProfit,
+  detectArbitrageTriangles,
+  findBestArbitrageRoute,
+  buildAtomicArbitrageTransaction,
+  executeAtomicArbitrage,
+} from "./utilities/arbitrage";
+export type {
+  ArbitragePoolQuote,
+  ArbitrageLeg,
+  ArbitrageTriangle,
+  ArbitrageProfitEstimate,
+  ArbitrageOpportunity,
+  ArbitrageDetectOptions,
+  ArbitrageSwapOperation,
+  ArbitrageExecutionPlan,
+  ArbitrageExecutionOptions,
+  ArbitrageExecutionResult,
+} from "./utilities/arbitrage";
