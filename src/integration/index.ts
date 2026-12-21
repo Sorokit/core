@@ -3,8 +3,10 @@ export {
   clearAnchorCache,
   getAnchorInfo,
   getSep6TransactionStatus,
+  getSep24TransactionStatus,
   initiateSep6Transfer,
   initiateSep24Interactive,
+  trackSep24Transaction,
 } from "./anchors";
 export type {
   AnchorAsset,
@@ -12,6 +14,7 @@ export type {
   GetAnchorInfoOptions,
   Sep10AuthOptions,
   Sep24InteractiveResult,
+  TrackSep24TransactionOptions,
 } from "./anchors";
 export {
   deriveKey,

@@ -3641,3 +3641,83 @@ describe("contract method visibility and authorization (#383)", () => {
     expect(mockSimulateTransaction).not.toHaveBeenCalled();
   });
 });
+
+
+describe("Soroban token standard detection", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("detects and caches a SEP-41 contract from its ABI methods", async () => {
+    const { StrKey } = await import("@stellar/stellar-sdk");
+    const { ok } = await import("../shared/response");
+    const metadata = await import("../soroban/contractMetadata");
+    const { clearTokenStandardCache, detectTokenStandard } = await import("../soroban/tokenStandard");
+    const contractId = StrKey.encodeContract(Buffer.alloc(32, 7));
+    const getMethods = vi.spyOn(metadata, "getContractMethods").mockResolvedValue(ok([
+      { name: "balance", inputs: [], returnType: "i128", visibility: "public" },
+      { name: "transfer", inputs: [], returnType: null, visibility: "public" },
+      { name: "decimals", inputs: [], returnType: "u32", visibility: "public" },
+      { name: "name", inputs: [], returnType: "string", visibility: "public" },
+      { name: "symbol", inputs: [], returnType: "string", visibility: "public" },
+    ]));
+    clearTokenStandardCache(contractId);
+
+    const first = await detectTokenStandard("https://rpc.test", contractId);
+    const second = await detectTokenStandard("https://rpc.test", contractId);
+
+    expect(first.status).toBe("ok");
+    if (first.status === "ok") expect(first.data.standard).toBe("sep-41");
+    expect(second.status).toBe("ok");
+    expect(getMethods).toHaveBeenCalledOnce();
+  });
+
+  it("recognizes native aliases and dispatches operations to the selected handler", async () => {
+    const { detectTokenStandard, routeTokenOperation } = await import("../soroban/tokenStandard");
+    const detected = await detectTokenStandard("", "XLM");
+    const calls: string[] = [];
+    const result = routeTokenOperation("sft", {
+      native: () => calls.push("native"),
+      "sep-41": () => calls.push("sep-41"),
+      sft: (amount: string) => { calls.push(`sft:${amount}`); return amount; },
+    }, "0.125");
+
+    expect(detected.status).toBe("ok");
+    if (detected.status === "ok") expect(detected.data.standard).toBe("native");
+    expect(result).toBe("0.125");
+    expect(calls).toEqual(["sft:0.125"]);
+  });
+
+  it("converts fractional share values to and from exact base units", async () => {
+    const { fromFractionalShareUnits, toFractionalShareUnits } = await import("../soroban/tokenStandard");
+    expect(toFractionalShareUnits("12.34005", 5)).toBe(1_234_005n);
+    expect(fromFractionalShareUnits(1_234_005n, 5)).toBe("12.34005");
+    expect(() => toFractionalShareUnits("1.000001", 5)).toThrow("exceeds 5 decimal places");
+  });
+});
+
+
+describe("automatic token operation routing", () => {
+  it("detects an SFT contract and invokes only its handler", async () => {
+    const { StrKey } = await import("@stellar/stellar-sdk");
+    const { ok } = await import("../shared/response");
+    const metadata = await import("../soroban/contractMetadata");
+    const { clearTokenStandardCache, routeDetectedTokenOperation } = await import("../soroban/tokenStandard");
+    const contractId = StrKey.encodeContract(Buffer.alloc(32, 8));
+    vi.spyOn(metadata, "getContractMethods").mockResolvedValue(ok([
+      { name: "fractional_share_transfer", inputs: [], returnType: null, visibility: "public" },
+    ]));
+    clearTokenStandardCache(contractId);
+    const handled = vi.fn((amount: string) => `fractional:${amount}`);
+
+    const result = await routeDetectedTokenOperation("https://rpc.test", contractId, {
+      native: () => "native",
+      "sep-41": () => "sep-41",
+      sft: handled,
+    }, ["0.125"]);
+
+    expect(result.status).toBe("ok");
+    if (result.status === "ok") expect(result.data).toBe("fractional:0.125");
+    expect(handled).toHaveBeenCalledOnce();
+  });
+});

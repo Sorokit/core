@@ -126,6 +126,17 @@ export type { ReplayProtectionStats } from "./submitTransaction";
 export { getTransactionStatus } from "./status";
 export { estimateFee } from "./estimateFee";
 export {
+  FeeSurgeDetector,
+  createFeeSurgeDetector,
+} from "./feeSurgeDetection";
+export type {
+  FeeSample,
+  FeeSurgeEvent,
+  FeeStatistics,
+  FeeSurgeDetectorOptions,
+  FeeSurgeListener,
+} from "./feeSurgeDetection";
+export {
   analyzeTransactionCosts,
   summarizeTransactionCosts,
   forecastTransactionCosts,

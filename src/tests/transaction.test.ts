@@ -5122,3 +5122,39 @@ describe("batchSubmit — reusable runner (#1092)", () => {
     expect(handle.progress.pending).toBe(0);
   });
 });
+
+
+describe("FeeSurgeDetector", () => {
+  it("tracks rolling fee statistics and notifies all listeners above 2x the median", async () => {
+    const { FeeSurgeDetector } = await import("../transaction/feeSurgeDetection");
+    const onSurge = vi.fn();
+    const detector = new FeeSurgeDetector({ windowSize: 3, onSurge });
+    const listener = vi.fn();
+    detector.subscribe(listener);
+    detector.recordFee(100);
+    detector.recordFee(100);
+    detector.recordFee(100);
+    expect(detector.recordFee(200)).toBeNull();
+    const surge = detector.recordFee(201, "tx-surge");
+
+    expect(surge).toEqual(expect.objectContaining({
+      fee: 201,
+      medianFee: 100,
+      multiplier: 2,
+      recommendedFee: 201,
+      transactionHash: "tx-surge",
+    }));
+    expect(onSurge).toHaveBeenCalledOnce();
+    expect(listener).toHaveBeenCalledOnce();
+    expect(detector.getStatistics()).toEqual(expect.objectContaining({
+      sampleCount: 3,
+      medianFee: 200,
+      averageFee: 167,
+      minFee: 100,
+      maxFee: 201,
+      lastFee: 201,
+      surgeCount: 1,
+    }));
+    expect(detector.getFeeHistory()).toEqual([100, 200, 201]);
+  });
+});
