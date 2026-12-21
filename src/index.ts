@@ -2370,3 +2370,11 @@ export type {
   FundAccountOptions,
   AccountFundingConfig,
 } from "./utility/accountFunding";
+
+// Adaptive cache TTL (#1176)
+export { createAdaptiveCache } from "./shared/adaptiveCaching";
+export type {
+  AdaptiveCache,
+  AdaptiveCacheOptions,
+  AdaptiveTtlStats,
+} from "./shared/adaptiveCaching";
