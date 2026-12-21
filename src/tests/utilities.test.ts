@@ -1417,3 +1417,355 @@ describe("accountFunding — history tracking (#1093)", () => {
     expect(funder.getHistory()).toHaveLength(1);
   });
 });
+// ═══════════════════════════════════════════════════════════════════════════════
+// Liquidation Helpers tests (#1154)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+import {
+  calculateLtv,
+  calculateHealthFactor,
+  evaluatePositionRisk,
+  calculateLiquidationProfit,
+  findLiquidatablePositions,
+  buildLiquidationTransaction,
+  executeLiquidationSafely,
+  createLiquidationTracker,
+} from "../utilities/liquidations";
+import type { CollateralPosition } from "../utilities/liquidations";
+
+const HEALTHY_POS: CollateralPosition = {
+  positionId: "pos-1",
+  account: "GBTABBLFJWSIJKGRVJMOV477L42GXCHFHGDUOCDMC7MXWASTPZKQNB25",
+  collateralAsset: "XLM",
+  debtAsset: "USDC",
+  collateralAmount: 1000,
+  collateralPriceUsd: 0.2,
+  debtAmount: 80,
+  debtPriceUsd: 1,
+  liquidationThreshold: 0.8,
+  closeFactor: 0.5,
+  liquidationBonus: 0.1,
+};
+
+const RISKY_POS: CollateralPosition = {
+  ...HEALTHY_POS,
+  positionId: "pos-2",
+  debtAmount: 170,
+};
+
+describe("liquidations (#1154)", () => {
+  it("calculates LTV and health factor accurately", () => {
+    expect(calculateLtv(200, 80)).toBeCloseTo(0.4);
+    expect(calculateHealthFactor(200, 80, 0.8)).toBeCloseTo(2.0);
+    expect(calculateHealthFactor(200, 170, 0.8)).toBeLessThan(1.0);
+  });
+
+  it("evaluates position risk and finds liquidatable positions", () => {
+    const healthy = evaluatePositionRisk(HEALTHY_POS);
+    expect(healthy.status).toBe("ok");
+    if (healthy.status === "ok") {
+      expect(healthy.data.isLiquidatable).toBe(false);
+      expect(healthy.data.riskLevel).toBe("healthy");
+    }
+
+    const found = findLiquidatablePositions([HEALTHY_POS, RISKY_POS]);
+    expect(found.status).toBe("ok");
+    if (found.status === "ok") {
+      expect(found.data).toHaveLength(1);
+      expect(found.data[0]!.assessment.positionId).toBe("pos-2");
+      expect(found.data[0]!.grossProfitUsd).toBeCloseTo(8.5);
+    }
+  });
+
+  it("builds repay+seize liquidation transaction plan and estimates profit", () => {
+    const profit = calculateLiquidationProfit(RISKY_POS, { txFeeUsd: 0.5, slippageBps: 50 });
+    expect(profit.status).toBe("ok");
+    if (profit.status === "ok") {
+      expect(profit.data.repayDebtAmount).toBe(85);
+      expect(profit.data.profitable).toBe(true);
+    }
+
+    const plan = buildLiquidationTransaction({
+      position: RISKY_POS,
+      liquidator: "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+      txFeeUsd: 0.5,
+    });
+    expect(plan.status).toBe("ok");
+    if (plan.status === "ok") {
+      expect(plan.data.operations).toHaveLength(2);
+      expect(plan.data.operations[0]!.kind).toBe("repay_debt");
+      expect(plan.data.operations[1]!.kind).toBe("seize_collateral");
+      expect(plan.data.safeToExecute).toBe(true);
+    }
+  });
+
+  it("refuses liquidation for healthy positions and executes safely with tracker", async () => {
+    const bad = buildLiquidationTransaction({
+      position: HEALTHY_POS,
+      liquidator: "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+    });
+    expect(bad.status).toBe("error");
+
+    const tracker = createLiquidationTracker();
+    const res = await executeLiquidationSafely(
+      {
+        position: RISKY_POS,
+        liquidator: "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+      },
+      {
+        simulate: async () => ({ ok: true }),
+        execute: async () => ({ txHash: "liq_tx_001" }),
+      },
+      tracker,
+    );
+    expect(res.status).toBe("ok");
+    if (res.status === "ok") {
+      expect(res.data.executed).toBe(true);
+      expect(res.data.txHash).toBe("liq_tx_001");
+      expect(tracker.getHistory()).toHaveLength(1);
+      expect(tracker.getStats().executedCount).toBe(1);
+    }
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Real-Time Price Monitoring tests (#1155)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+import {
+  createPriceMonitor,
+  DEFAULT_PRICE_HISTORY_WINDOW_MS,
+} from "../utilities/priceMonitoring";
+
+describe("priceMonitoring (#1155)", () => {
+  it("polls prices, emits update/change events, and prunes 1h history", async () => {
+    let clock = 10_000_000;
+    let currentXlm = 0.12;
+    const updates: number[] = [];
+    const changes: number[] = [];
+
+    const monitor = createPriceMonitor({
+      assets: ["XLM", "USDC"],
+      pollIntervalMs: 1000,
+      now: () => clock,
+      fetcher: async () => ({ XLM: currentXlm, USDC: 1.0 }),
+    });
+
+    monitor.onPriceUpdate((p) => {
+      if (p.asset === "XLM") updates.push(p.price);
+    });
+    monitor.onPriceChange((e) => {
+      if (e.asset === "XLM") changes.push(e.changePercent);
+    });
+
+    await monitor.pollOnce();
+    clock += 1_000;
+    currentXlm = 0.15;
+    await monitor.pollOnce();
+
+    expect(updates).toEqual([0.12, 0.15]);
+    expect(changes).toHaveLength(1);
+    expect(changes[0]).toBeCloseTo(25);
+
+    const stats = monitor.getPriceStats("XLM");
+    expect(stats?.latestPrice).toBe(0.15);
+    expect(stats?.minPrice).toBe(0.12);
+
+    // Advance past 1h window
+    clock += DEFAULT_PRICE_HISTORY_WINDOW_MS + 5_000;
+    currentXlm = 0.16;
+    await monitor.pollOnce();
+    expect(monitor.getPriceHistory("XLM")).toHaveLength(1);
+    monitor.dispose();
+  });
+
+  it("triggers threshold crossing and percent change alerts", () => {
+    let clock = 1_000_000;
+    const triggered: string[] = [];
+    const monitor = createPriceMonitor({
+      assets: ["XLM"],
+      now: () => clock,
+      fetcher: () => ({ XLM: 0.1 }),
+    });
+
+    monitor.addAlert({ id: "cross-up", asset: "XLM", condition: "above", threshold: 0.15, oneShot: true });
+    monitor.addAlert({ id: "pct-move", asset: "XLM", condition: "change_percent", threshold: 20 });
+    monitor.onAlert((ev) => triggered.push(ev.ruleId));
+
+    monitor.recordPrice("XLM", 0.11, clock);
+    clock += 1_000;
+    monitor.recordPrice("XLM", 0.16, clock);
+
+    expect(triggered).toContain("cross-up");
+    expect(triggered).toContain("pct-move");
+    // oneShot alert was removed
+    expect(monitor.listAlerts().map((a) => a.id)).toEqual(["pct-move"]);
+    monitor.dispose();
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Market Making Helpers tests (#1156)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+import {
+  createMarketMaker,
+  calculateMakerQuotes,
+  isSpreadWithinTolerance,
+  computeInventorySkew,
+} from "../utilities/marketMaking";
+
+describe("marketMaking (#1156)", () => {
+  const mmConfig = {
+    account: "GBTABBLFJWSIJKGRVJMOV477L42GXCHFHGDUOCDMC7MXWASTPZKQNB25",
+    baseAsset: { code: "XLM" },
+    quoteAsset: { code: "USDC" },
+    targetSpreadBps: 100,
+    minSpreadBps: 50,
+    maxSpreadBps: 200,
+    orderSizeBase: 500,
+    targetBaseRatio: 0.5,
+    rebalanceThreshold: 0.1,
+  };
+
+  it("computes quotes within tolerance and skews for imbalanced inventory", () => {
+    const neutral = calculateMakerQuotes(0.2, 100, { minSpreadBps: 50, maxSpreadBps: 200 });
+    expect(neutral.status).toBe("ok");
+    if (neutral.status === "ok") {
+      expect(neutral.data.withinTolerance).toBe(true);
+      expect(neutral.data.askPrice).toBeGreaterThan(neutral.data.bidPrice);
+    }
+
+    const skew = computeInventorySkew(1000, 50, 0.2, 0.5);
+    expect(skew).toBeGreaterThan(0);
+    expect(isSpreadWithinTolerance(100, 50, 200)).toBe(true);
+  });
+
+  it("places/adjusts orders on price change, tracks fills, and signals inventory rebalance", () => {
+    const mm = createMarketMaker(mmConfig, { baseBalance: 1000, quoteBalance: 200 });
+    const first = mm.updateMarketPrice(0.2);
+    expect(first.status).toBe("ok");
+    if (first.status !== "ok") return;
+    expect(first.data.adjusted).toBe(true);
+    expect(mm.getActiveOrders()).toHaveLength(2);
+
+    const askOrder = mm.getActiveOrders().find((o) => o.side === "ask")!;
+    const fill = mm.recordFill({ orderId: askOrder.id, filledBaseAmount: 500 });
+    expect(fill.status).toBe("ok");
+    if (fill.status === "ok") {
+      expect(fill.data.status).toBe("filled");
+    }
+
+    const metrics = mm.getSpreadMetrics();
+    expect(metrics.fillCount).toBe(1);
+    expect(metrics.totalFilledBase).toBe(500);
+    expect(metrics.withinTolerance).toBe(true);
+
+    const rebalance = mm.rebalanceInventory(0.2);
+    expect(rebalance.status).toBe("ok");
+    if (rebalance.status === "ok") {
+      expect(rebalance.data.needsRebalance).toBe(true);
+      expect(rebalance.data.side).toBe("buy_base");
+    }
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Portfolio Insurance Helpers tests (#1158)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+import {
+  constructProtectivePut,
+  constructProtectiveStrategy,
+  calculateHedgeRatio,
+  calculateInsuranceCost,
+  createPortfolioInsuranceTracker,
+} from "../utilities/portfolioInsurance";
+
+describe("portfolioInsurance (#1158)", () => {
+  it("constructs protective put and synthetic/collar strategies", () => {
+    const put = constructProtectivePut({
+      asset: "XLM",
+      quantity: 10_000,
+      spotPrice: 0.2,
+      putStrikePrice: 0.18,
+      putPremiumPerUnit: 0.01,
+      expiryDays: 30,
+    });
+    expect(put.status).toBe("ok");
+    if (put.status === "ok") {
+      expect(put.data.portfolioValue).toBe(2000);
+      expect(put.data.totalPremiumCost).toBe(100);
+      expect(put.data.floorValue).toBe(1700);
+      expect(put.data.maxLoss).toBe(300);
+    }
+
+    const synthetic = constructProtectiveStrategy({
+      strategyKind: "synthetic_put",
+      asset: "XLM",
+      quantity: 1000,
+      spotPrice: 0.2,
+      putStrikePrice: 0.18,
+      putPremiumPerUnit: 0.01,
+      callStrikePrice: 0.22,
+      callPremiumPerUnit: 0.015,
+      expiryDays: 30,
+    });
+    expect(synthetic.status).toBe("ok");
+    if (synthetic.status === "ok") {
+      expect(synthetic.data.legs).toHaveLength(2);
+    }
+  });
+
+  it("calculates hedge ratios, costs, and tracks hedge effectiveness", () => {
+    const ratio = calculateHedgeRatio({
+      portfolioValue: 10_000,
+      spotPrice: 0.2,
+      beta: 1.2,
+      targetCoverageRatio: 1,
+      instrumentDelta: 0.5,
+      contractSize: 100,
+    });
+    expect(ratio.status).toBe("ok");
+    if (ratio.status === "ok") {
+      expect(ratio.data.hedgeRatio).toBeCloseTo(2.4);
+      expect(ratio.data.requiredUnits).toBeCloseTo(120_000);
+    }
+
+    const cost = calculateInsuranceCost({
+      portfolioValue: 2000,
+      netPremiumCost: 100,
+      protectedFloorValue: 1700,
+      expiryDays: 30,
+    });
+    expect(cost.status).toBe("ok");
+    if (cost.status === "ok") {
+      expect(cost.data.costPercent).toBeCloseTo(5);
+      expect(cost.data.coveragePercent).toBeCloseTo(85);
+    }
+
+    const tracker = createPortfolioInsuranceTracker();
+    const added = tracker.addStrategy({
+      asset: "XLM",
+      quantity: 10_000,
+      spotPrice: 0.2,
+      putStrikePrice: 0.18,
+      putPremiumPerUnit: 0.01,
+      expiryDays: 30,
+    }, "xlm-hedge");
+    expect(added.status).toBe("ok");
+
+    // Spot drops from 0.20 to 0.12 (unhedged loss = $800, put worth $600 => hedgePnl = $500)
+    const snap = tracker.recordSnapshot("xlm-hedge", {
+      spotPrice: 0.12,
+      hedgeMarkValue: 600,
+    });
+    expect(snap.status).toBe("ok");
+    if (snap.status === "ok") {
+      expect(snap.data.unhedgedPnl).toBeCloseTo(-800);
+      expect(snap.data.hedgePnl).toBeCloseTo(500);
+      expect(snap.data.effectivenessRatio).toBeCloseTo(0.625);
+      expect(snap.data.effective).toBe(true);
+    }
+  });
+});
