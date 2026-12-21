@@ -2413,3 +2413,101 @@ export type {
   StochasticResult,
   CrossoverSignal,
 } from "./utilities/technicalAnalysis";
+// ─── DeFi Utilities: Liquidations, Price Monitoring, Market Making, Portfolio Insurance (#1154, #1155, #1156, #1158) ───
+export {
+  calculateLtv,
+  calculateHealthFactor,
+  evaluatePositionRisk,
+  calculateLiquidationProfit,
+  findLiquidatablePositions,
+  buildLiquidationTransaction,
+  executeLiquidationSafely,
+  LiquidationTracker,
+  createLiquidationTracker,
+} from "./utilities/liquidations";
+export type {
+  LiquidationRiskLevel,
+  CollateralPosition,
+  PositionRiskAssessment,
+  LiquidationOpportunity,
+  LiquidationProfitOptions,
+  LiquidationProfitEstimate,
+  LiquidationTxParams,
+  LiquidationOperationDescriptor,
+  LiquidationTransactionPlan,
+  LiquidationExecutionOptions,
+  LiquidationExecutionResult,
+  LiquidationRecord,
+  LiquidationHistoryFilter,
+  LiquidationStats,
+} from "./utilities/liquidations";
+
+export {
+  PriceMonitor,
+  createPriceMonitor,
+  DEFAULT_PRICE_POLL_INTERVAL_MS,
+  DEFAULT_PRICE_HISTORY_WINDOW_MS,
+} from "./utilities/priceMonitoring";
+export type {
+  PriceAlertCondition,
+  MonitoredPricePoint,
+  PriceChangeEvent,
+  AddPriceAlertInput,
+  PriceAlertRule,
+  PriceAlertEvent,
+  PriceHistoryStats,
+  PriceFetcher,
+  PriceMonitorConfig,
+  PriceUpdateListener,
+  PriceChangeListener,
+  PriceAlertListener,
+  PriceMonitorErrorListener,
+} from "./utilities/priceMonitoring";
+
+export {
+  MarketMaker,
+  createMarketMaker,
+  calculateMakerQuotes,
+  isSpreadWithinTolerance,
+  computeInventorySkew,
+  buildMarketMakingSequence,
+} from "./utilities/marketMaking";
+export type {
+  MakerAsset,
+  MakerOrderSide,
+  MarketMakingConfig,
+  MakerQuote,
+  MakerOrder,
+  MarketMakingSequenceStep,
+  MarketMakingSequence,
+  OrderFillInput,
+  MakerInventory,
+  InventoryRebalanceAction,
+  SpreadMetrics,
+  MarketAdjustmentResult,
+} from "./utilities/marketMaking";
+
+export {
+  PortfolioInsuranceTracker,
+  createPortfolioInsuranceTracker,
+  constructProtectivePut,
+  constructProtectiveStrategy,
+  calculateHedgeRatio,
+  calculateInsuranceCost,
+  evaluateHedgeEffectiveness,
+} from "./utilities/portfolioInsurance";
+export type {
+  ProtectiveStrategyKind,
+  OptionLeg,
+  ProtectivePutInput,
+  ProtectivePutStrategy,
+  ProtectiveStrategyInput,
+  ProtectiveStrategy,
+  HedgeRatioInput,
+  HedgeRatioResult,
+  InsuranceCostInput,
+  InsuranceCostBreakdown,
+  HedgeSnapshotInput,
+  HedgeEffectivenessReport,
+  TrackedInsurancePosition,
+} from "./utilities/portfolioInsurance";
