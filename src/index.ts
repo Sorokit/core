@@ -995,6 +995,12 @@ export {
   mapSorobanRpcErrorAlias,
 } from "./soroban/rpcErrorMapper";
 export type { SorobanRpcErrorPayload } from "./soroban/rpcErrorMapper";
+export {
+  recordSorobanError,
+  getErrorPatternStats,
+  resetErrorPatternAnalytics,
+} from "./soroban/errorPatternAnalytics";
+export type { ErrorPatternSample, ErrorPatternStats } from "./soroban/errorPatternAnalytics";
 export type {
   ContractDataType,
   ContractDataValidationIssue,
