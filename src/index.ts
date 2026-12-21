@@ -2172,6 +2172,17 @@ export type {
   KeyExportFormat,
   ExportedKey,
 } from "./security";
+export {
+  configurePrivacyMode,
+  decryptSensitiveField,
+  encryptSensitiveField,
+  getPrivacyModeConfig,
+  isPrivacyModeEnabled,
+  maskSensitiveFields,
+  maskSensitiveValue,
+  resetPrivacyMode,
+} from "./security/privacyMode";
+export type { EncryptedField, PrivacyModeConfig } from "./security/privacyMode";
 
 // â”€â”€â”€ Transaction scheduler (#453) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export { createCache, CacheBuilder } from "./performance/cacheStrategy";
