@@ -8,6 +8,12 @@
 // â”€â”€â”€ Entry point â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export { createSorokitClient } from "./client/createSorokitClient";
 export {
+  accrueInterest,
+  collateralRatioBps,
+  isLiquidatable,
+} from "./utilities/lending";
+export type { LendingPosition } from "./utilities/lending";
+export {
   authenticateSep10,
   clearStellarTomlCache,
   clearFederationAddressCache,
