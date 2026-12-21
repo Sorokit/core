@@ -7,6 +7,12 @@
 
 // â”€â”€â”€ Entry point â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export { createSorokitClient } from "./client/createSorokitClient";
+export { chunkRequests, runBatches } from "./network/batchRequests";
+export { createRetryPolicy } from "./network/retryPolicy";
+export type { RetryPolicy, RetryStrategy } from "./network/retryPolicy";
+export { signWebhookPayload, verifyWebhookSignature } from "./security/webhookSigning";
+export { realizedLoss, stopLossTriggered } from "./utilities/stopLoss";
+export type { PositionSide } from "./utilities/stopLoss";
 export {
   authenticateSep10,
   clearStellarTomlCache,
