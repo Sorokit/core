@@ -2384,3 +2384,20 @@ export type {
   FundAccountOptions,
   AccountFundingConfig,
 } from "./utility/accountFunding";
+
+// Technical analysis indicators (#1167)
+export {
+  sma,
+  ema,
+  rsi,
+  macd,
+  stochastic,
+  crossovers,
+} from "./utilities/technicalAnalysis";
+export type {
+  Series,
+  Candle,
+  MacdResult,
+  StochasticResult,
+  CrossoverSignal,
+} from "./utilities/technicalAnalysis";
