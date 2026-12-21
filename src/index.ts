@@ -1365,6 +1365,20 @@ export type {
   InvalidationStats,
 } from "./shared/cacheInvalidation";
 
+export {
+  createInvalidationConflictResolver,
+  lastWriteWins,
+} from "./shared/conflictResolution";
+export type {
+  CacheInvalidationMessage,
+  ConflictStrategy,
+  ConflictResolverConfig,
+  ConflictResolverStats,
+  InvalidationConflictResolver,
+  ConflictResolutionOutcome,
+  ConflictResolutionResult,
+} from "./shared/conflictResolution";
+
 export { createTracedLogger } from "./shared/logger";
 export type { LogLevel, LoggerOptions, SorokitLogger } from "./shared/logger";
 export {
@@ -2371,10 +2385,19 @@ export type {
   AccountFundingConfig,
 } from "./utility/accountFunding";
 
-// Adaptive cache TTL (#1176)
-export { createAdaptiveCache } from "./shared/adaptiveCaching";
+// Technical analysis indicators (#1167)
+export {
+  sma,
+  ema,
+  rsi,
+  macd,
+  stochastic,
+  crossovers,
+} from "./utilities/technicalAnalysis";
 export type {
-  AdaptiveCache,
-  AdaptiveCacheOptions,
-  AdaptiveTtlStats,
-} from "./shared/adaptiveCaching";
+  Series,
+  Candle,
+  MacdResult,
+  StochasticResult,
+  CrossoverSignal,
+} from "./utilities/technicalAnalysis";
