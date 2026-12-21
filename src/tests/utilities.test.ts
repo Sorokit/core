@@ -13,6 +13,14 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import {
+  adjustCostBasis,
+  createTaxLotTracker,
+  exportTaxReport,
+  getTaxReportSummary,
+  recordPurchase,
+  sellLots,
+} from "../utilities/taxLots";
 
 // ─── Hoisted mock refs ────────────────────────────────────────────────────────
 
@@ -1767,5 +1775,127 @@ describe("portfolioInsurance (#1158)", () => {
       expect(snap.data.effectivenessRatio).toBeCloseTo(0.625);
       expect(snap.data.effective).toBe(true);
     }
+  });
+});
+
+describe("tax lot and cost basis tracking (#1124)", () => {
+  it("rejects a non-positive purchase quantity", () => {
+    const tracker = createTaxLotTracker();
+    const result = recordPurchase(tracker, { asset: "XLM", quantity: 0, costBasis: 10, date: "2026-01-01" });
+    expect(result.status).toBe("error");
+  });
+
+  it("records a purchase as an open tax lot", () => {
+    const tracker = createTaxLotTracker();
+    const result = recordPurchase(tracker, { asset: "XLM", quantity: 100, costBasis: 10, date: "2026-01-01" });
+    expect(result.status).toBe("ok");
+    if (result.status === "ok") {
+      expect(result.data.quantity).toBe(100);
+      expect(result.data.costBasis).toBe(10);
+    }
+  });
+
+  it("rejects a sale exceeding available lots", () => {
+    const tracker = createTaxLotTracker();
+    recordPurchase(tracker, { asset: "XLM", quantity: 10, costBasis: 1, date: "2026-01-01" });
+    const result = sellLots(tracker, { asset: "XLM", quantity: 20, proceeds: 5, date: "2026-02-01" });
+    expect(result.status).toBe("error");
+  });
+
+  it("computes realized gain under FIFO using the oldest lot first", () => {
+    const tracker = createTaxLotTracker("fifo");
+    recordPurchase(tracker, { asset: "XLM", quantity: 50, costBasis: 5, date: "2026-01-01" });
+    recordPurchase(tracker, { asset: "XLM", quantity: 50, costBasis: 10, date: "2026-02-01" });
+
+    const result = sellLots(tracker, { asset: "XLM", quantity: 60, proceeds: 18, date: "2026-03-01" });
+    expect(result.status).toBe("ok");
+    if (result.status === "ok") {
+      // 50 units @ cost 5 (unit cost 0.1) + 10 units @ cost 10 (unit cost 0.2) = 5 + 2 = 7
+      expect(result.data.costBasis).toBeCloseTo(7, 5);
+      expect(result.data.realizedGain).toBeCloseTo(11, 5);
+      expect(result.data.consumedLots).toHaveLength(2);
+      expect(result.data.consumedLots[0]?.purchaseDate).toBe("2026-01-01");
+    }
+  });
+
+  it("computes realized gain under LIFO using the newest lot first", () => {
+    const tracker = createTaxLotTracker("lifo");
+    recordPurchase(tracker, { asset: "XLM", quantity: 50, costBasis: 5, date: "2026-01-01" });
+    recordPurchase(tracker, { asset: "XLM", quantity: 50, costBasis: 10, date: "2026-02-01" });
+
+    const result = sellLots(tracker, { asset: "XLM", quantity: 50, proceeds: 15, date: "2026-03-01" });
+    expect(result.status).toBe("ok");
+    if (result.status === "ok") {
+      expect(result.data.costBasis).toBeCloseTo(10, 5);
+      expect(result.data.consumedLots[0]?.purchaseDate).toBe("2026-02-01");
+    }
+  });
+
+  it("computes realized gain under weighted-average cost basis", () => {
+    const tracker = createTaxLotTracker("average");
+    recordPurchase(tracker, { asset: "XLM", quantity: 50, costBasis: 5, date: "2026-01-01" });
+    recordPurchase(tracker, { asset: "XLM", quantity: 50, costBasis: 10, date: "2026-02-01" });
+    // total 100 units, total cost 15 -> average unit cost 0.15
+
+    const result = sellLots(tracker, { asset: "XLM", quantity: 40, proceeds: 10, date: "2026-03-01" });
+    expect(result.status).toBe("ok");
+    if (result.status === "ok") {
+      expect(result.data.costBasis).toBeCloseTo(6, 5);
+      expect(result.data.realizedGain).toBeCloseTo(4, 5);
+    }
+  });
+
+  it("allows adjusting a lot's cost basis", () => {
+    const tracker = createTaxLotTracker();
+    const purchase = recordPurchase(tracker, { asset: "XLM", quantity: 10, costBasis: 1, date: "2026-01-01" });
+    expect(purchase.status).toBe("ok");
+    if (purchase.status !== "ok") return;
+
+    const adjusted = adjustCostBasis(tracker, purchase.data.id, 2);
+    expect(adjusted.status).toBe("ok");
+    if (adjusted.status === "ok") expect(adjusted.data.costBasis).toBe(2);
+  });
+
+  it("rejects adjusting a non-existent lot", () => {
+    const tracker = createTaxLotTracker();
+    const result = adjustCostBasis(tracker, "missing", 2);
+    expect(result.status).toBe("error");
+  });
+
+  it("summarizes realized gains across multiple sales, optionally filtered by asset", () => {
+    const tracker = createTaxLotTracker("fifo");
+    recordPurchase(tracker, { asset: "XLM", quantity: 100, costBasis: 10, date: "2026-01-01" });
+    recordPurchase(tracker, { asset: "USDC", quantity: 100, costBasis: 100, date: "2026-01-01" });
+    sellLots(tracker, { asset: "XLM", quantity: 50, proceeds: 8, date: "2026-02-01" });
+    sellLots(tracker, { asset: "USDC", quantity: 50, proceeds: 50, date: "2026-02-01" });
+
+    const all = getTaxReportSummary(tracker);
+    expect(all.saleCount).toBe(2);
+
+    const xlmOnly = getTaxReportSummary(tracker, "XLM");
+    expect(xlmOnly.saleCount).toBe(1);
+    expect(xlmOnly.totalProceeds).toBe(8);
+  });
+
+  it("exports a tax report as JSON", () => {
+    const tracker = createTaxLotTracker("fifo");
+    recordPurchase(tracker, { asset: "XLM", quantity: 10, costBasis: 1, date: "2026-01-01" });
+    sellLots(tracker, { asset: "XLM", quantity: 10, proceeds: 2, date: "2026-02-01" });
+
+    const json = JSON.parse(exportTaxReport(tracker, "json"));
+    expect(json).toHaveLength(1);
+    expect(json[0].asset).toBe("XLM");
+  });
+
+  it("exports a tax report as CSV with a header row", () => {
+    const tracker = createTaxLotTracker("fifo");
+    recordPurchase(tracker, { asset: "XLM", quantity: 10, costBasis: 1, date: "2026-01-01" });
+    sellLots(tracker, { asset: "XLM", quantity: 10, proceeds: 2, date: "2026-02-01" });
+
+    const csv = exportTaxReport(tracker, "csv");
+    const lines = csv.split("\n");
+    expect(lines[0]).toBe("asset,date,quantitySold,proceeds,costBasis,realizedGain");
+    expect(lines).toHaveLength(2);
+    expect(lines[1]).toContain("XLM");
   });
 });

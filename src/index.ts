@@ -2391,6 +2391,26 @@ export type {
   TransactionSummary,
 } from "./utilities/transactionComparator";
 
+// ─── Tax lot & cost basis tracking (#1124) ──────────────────────────────────
+export {
+  adjustCostBasis,
+  createTaxLotTracker,
+  exportTaxReport,
+  getTaxReportSummary,
+  recordPurchase,
+  sellLots,
+} from "./utilities/taxLots";
+export type {
+  CostBasisMethod,
+  ConsumedLot,
+  RecordPurchaseInput,
+  SaleResult,
+  SellLotsInput,
+  TaxLot,
+  TaxLotTracker,
+  TaxReportSummary,
+} from "./utilities/taxLots";
+
 export type {
   FundingNetwork,
   ProviderFundOutcome,
