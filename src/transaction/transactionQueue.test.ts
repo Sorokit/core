@@ -2,7 +2,7 @@
  * Tests for transaction queue with priority scheduling.
  */
 
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
   TransactionQueue,
   type QueuedTransaction,
@@ -19,6 +19,10 @@ describe("TransactionQueue", () => {
       batchSize: 5,
       schedulingIntervalMs: 1000,
     });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   describe("enqueue", () => {
@@ -221,6 +225,32 @@ describe("TransactionQueue", () => {
       const tx = queue.get("tx1");
       expect(tx?.status).toBe("pending");
       expect(tx?.retryCount).toBe(1);
+    });
+
+    it("applies exponential retry delays and stops after the configured retries", () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
+      const retryQueue = new TransactionQueue({
+        retryPolicy: { maxRetries: 2, retryDelayMs: 100, backoffMultiplier: 2 },
+      });
+      retryQueue.enqueue("retry-tx", mockEnvelopeXdr);
+
+      expect(retryQueue.markFailed("retry-tx", "first failure").data).toBe("retry");
+      expect(retryQueue.getNextBatch()).toHaveLength(0);
+      vi.advanceTimersByTime(99);
+      expect(retryQueue.getNextBatch()).toHaveLength(0);
+      vi.advanceTimersByTime(1);
+      expect(retryQueue.getNextBatch()).toHaveLength(1);
+
+      expect(retryQueue.markFailed("retry-tx", "second failure").data).toBe("retry");
+      vi.advanceTimersByTime(199);
+      expect(retryQueue.getNextBatch()).toHaveLength(0);
+      vi.advanceTimersByTime(1);
+      expect(retryQueue.getNextBatch()).toHaveLength(1);
+
+      expect(retryQueue.markFailed("retry-tx", "final failure").data).toBe("failed");
+      expect(retryQueue.get("retry-tx")?.status).toBe("failed");
+      vi.useRealTimers();
     });
 
     it("should reject unknown transaction", () => {

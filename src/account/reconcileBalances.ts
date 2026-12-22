@@ -22,8 +22,12 @@ export interface AccountBalance {
 export interface ExchangeRate {
   /** Source asset code. */
   from: string;
+  /** Source issuer; omit for a code-only fallback, or use null for native XLM. */
+  fromIssuer?: string | null;
   /** Target asset code (base currency). */
   to: string;
+  /** Target issuer; omit for a code-only fallback, or use null for native XLM. */
+  toIssuer?: string | null;
   /** Exchange rate: 1 unit of `from` = `rate` units of `to`. */
   rate: number;
 }
@@ -60,6 +64,8 @@ export interface ReconcileOptions {
   dustThreshold?: number;
   /** Exchange rates for currency conversion. */
   rates?: ExchangeRate[];
+  /** Issuer of the base currency when it is an issued Stellar asset. */
+  baseIssuer?: string | null;
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -67,10 +73,21 @@ export interface ReconcileOptions {
 function findRate(
   rates: ExchangeRate[],
   from: string,
+  fromIssuer: string | null,
   to: string,
+  toIssuer: string | null | undefined,
 ): number | undefined {
-  if (from === to) return 1;
-  return rates.find((r) => r.from === from && r.to === to)?.rate;
+  if (from === to && (toIssuer === undefined || fromIssuer === toIssuer)) return 1;
+  const candidates = rates
+    .filter((rate) => rate.from === from && rate.to === to)
+    .filter((rate) => rate.fromIssuer === undefined || rate.fromIssuer === fromIssuer)
+    .filter((rate) => rate.toIssuer === undefined || rate.toIssuer === toIssuer)
+    .sort((left, right) => {
+      const leftSpecificity = Number(left.fromIssuer !== undefined) + Number(left.toIssuer !== undefined);
+      const rightSpecificity = Number(right.fromIssuer !== undefined) + Number(right.toIssuer !== undefined);
+      return rightSpecificity - leftSpecificity;
+    });
+  return candidates[0]?.rate;
 }
 
 // ─── Core API ────────────────────────────────────────────────────────────────
@@ -87,7 +104,10 @@ export function reconcileBalances(
   baseCurrency: string,
   options: ReconcileOptions = {},
 ): ReconciliationResult {
-  const { dustThreshold = 0, rates = [] } = options;
+  const { dustThreshold = 0, rates = [], baseIssuer } = options;
+  const targetIssuer = baseIssuer !== undefined
+    ? baseIssuer
+    : baseCurrency === "XLM" ? null : undefined;
   const positions: AccountPosition[] = [];
   const discrepancies: Discrepancy[] = [];
   let totalValue = 0;
@@ -116,15 +136,15 @@ export function reconcileBalances(
       });
     }
 
-    const rate = findRate(rates, acct.assetCode, baseCurrency);
+    const rate = findRate(rates, acct.assetCode, acct.assetIssuer, baseCurrency, targetIssuer);
     const convertedValue = rate !== undefined ? acct.balance * rate : null;
 
-    if (rate === undefined && acct.assetCode !== baseCurrency) {
+    if (rate === undefined && (acct.assetCode !== baseCurrency || acct.assetIssuer !== targetIssuer)) {
       discrepancies.push({
         type: "missing_rate",
         accountId: acct.accountId,
         assetCode: acct.assetCode,
-        description: `No exchange rate from ${acct.assetCode} to ${baseCurrency}`,
+        description: `No exchange rate from ${acct.assetCode} (${acct.assetIssuer ?? "native"}) to ${baseCurrency} (${targetIssuer ?? "unspecified"})`,
       });
     }
 
