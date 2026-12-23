@@ -2205,7 +2205,7 @@ export type { LazyModule, LazyModuleName } from "./lazy";
 // The unrelated #456 stub module (src/governance/, permanent no-op
 // placeholders that never implemented anything real) previously also
 // exported a `getVotingPower`, forcing this one to be aliased as
-// `getGovernanceVotingPower`. #788 removed that stub module and
+// the prior aliased governance voting-power export. #788 removed that stub module and
 // consolidated governance into this one, real implementation, so the
 // alias is no longer needed: this is exported unaliased, matching
 // "sorokit-core/integration" and client.integration.
@@ -2442,99 +2442,131 @@ export type {
   StochasticResult,
   CrossoverSignal,
 } from "./utilities/technicalAnalysis";
-
-// ─── Portfolio & Trading Utilities (#1157, #1159, #1160, #1161) ───────────────
+// ─── DeFi Utilities: Liquidations, Price Monitoring, Market Making, Portfolio Insurance (#1154, #1155, #1156, #1158) ───
 export {
-  parseOrderBook,
-  fetchOrderBook,
-  calculateLiquidityMetrics,
-  detectSupportResistanceLevels,
-  generateOrderBookSignals,
-  analyzeOrderBook,
-  estimateOrderSlippage,
-} from "./utilities/orderBookAnalysis";
+  calculateLtv,
+  calculateHealthFactor,
+  evaluatePositionRisk,
+  calculateLiquidationProfit,
+  findLiquidatablePositions,
+  buildLiquidationTransaction,
+  executeLiquidationSafely,
+  LiquidationTracker,
+  createLiquidationTracker,
+} from "./utilities/liquidations";
 export type {
-  OrderBookAsset,
-  RawOrderBookLevel,
-  RawOrderBook,
-  ParsedOrderBookLevel,
-  ParsedOrderBook,
-  DepthBand,
-  LiquidityMetrics,
-  SupportResistanceLevel,
-  OrderBookPattern,
-  TradingSignalDirection,
-  OrderBookSignal,
-  OrderBookAnalysis,
-  FetchOrderBookOptions,
-  AnalyzeOrderBookOptions,
-  OrderSlippageEstimate,
-} from "./utilities/orderBookAnalysis";
-
-export {
-  calculateReturns,
-  calculateRollingVolatility,
-  calculateAssetCorrelation,
-  calculateCorrelationMatrix,
-  calculateMaxDrawdown,
-  calculateValueAtRisk,
-  assessPortfolioRisk,
-} from "./utilities/riskAssessment";
-export type {
-  PortfolioRiskLevel,
-  RollingVolatilityResult,
-  CorrelationMatrixResult,
-  DrawdownResult,
-  VarMethod,
-  VarOptions,
-  VarResult,
-  PortfolioRiskAssetInput,
-  PortfolioRiskInput,
-  PortfolioRiskReport,
-} from "./utilities/riskAssessment";
+  LiquidationRiskLevel,
+  CollateralPosition,
+  PositionRiskAssessment,
+  LiquidationOpportunity,
+  LiquidationProfitOptions,
+  LiquidationProfitEstimate,
+  LiquidationTxParams,
+  LiquidationOperationDescriptor,
+  LiquidationTransactionPlan,
+  LiquidationExecutionOptions,
+  LiquidationExecutionResult,
+  LiquidationRecord,
+  LiquidationHistoryFilter,
+  LiquidationStats,
+} from "./utilities/liquidations";
 
 export {
-  runBacktest,
-  compareStrategies,
-  createMovingAverageCrossoverStrategy,
-  createMeanReversionStrategy,
-  createDollarCostAveragingStrategy,
-} from "./utilities/backtesting";
+  PriceMonitor,
+  createPriceMonitor,
+  DEFAULT_PRICE_POLL_INTERVAL_MS,
+  DEFAULT_PRICE_HISTORY_WINDOW_MS,
+} from "./utilities/priceMonitoring";
 export type {
-  MultiAssetPricePoint,
-  BacktestOrder,
-  StrategyContext,
-  TradingStrategy,
-  ExecutedTrade,
-  EquityPoint,
-  PerformanceMetrics,
-  BacktestConfig,
-  BacktestResult,
-  StrategyComparisonEntry,
-  StrategyComparisonResult,
-  MovingAverageCrossoverParams,
-  MeanReversionParams,
-  DollarCostAveragingParams,
-} from "./utilities/backtesting";
+  PriceAlertCondition,
+  MonitoredPricePoint,
+  PriceChangeEvent,
+  AddPriceAlertInput,
+  PriceAlertRule,
+  PriceAlertEvent,
+  PriceHistoryStats,
+  PriceFetcher,
+  PriceMonitorConfig,
+  PriceUpdateListener,
+  PriceChangeListener,
+  PriceAlertListener,
+  PriceMonitorErrorListener,
+} from "./utilities/priceMonitoring";
 
 export {
-  detectAllocationDrift,
-  planRebalance,
-  executeAtomicRebalance,
-  PortfolioRebalancer,
-  createPortfolioRebalancer,
-} from "./utilities/autoRebalance";
+  MarketMaker,
+  createMarketMaker,
+  calculateMakerQuotes,
+  isSpreadWithinTolerance,
+  computeInventorySkew,
+  buildMarketMakingSequence,
+} from "./utilities/marketMaking";
 export type {
-  RebalanceAssetHolding,
-  TargetAllocation,
-  AllocationDrift,
-  DriftReport,
-  RebalanceTrade,
-  RebalancePlan,
-  AtomicRebalanceExecutionOutput,
-  AtomicRebalanceExecutor,
-  RebalancePlanOptions,
-  ExecuteRebalanceOptions,
-  RebalanceExecutionResult,
-  AutoRebalanceConfig,
-} from "./utilities/autoRebalance";
+  MakerAsset,
+  MakerOrderSide,
+  MarketMakingConfig,
+  MakerQuote,
+  MakerOrder,
+  MarketMakingSequenceStep,
+  MarketMakingSequence,
+  OrderFillInput,
+  MakerInventory,
+  InventoryRebalanceAction,
+  SpreadMetrics,
+  MarketAdjustmentResult,
+} from "./utilities/marketMaking";
+
+export {
+  PortfolioInsuranceTracker,
+  createPortfolioInsuranceTracker,
+  constructProtectivePut,
+  constructProtectiveStrategy,
+  calculateHedgeRatio,
+  calculateInsuranceCost,
+  evaluateHedgeEffectiveness,
+} from "./utilities/portfolioInsurance";
+export type {
+  ProtectiveStrategyKind,
+  OptionLeg,
+  ProtectivePutInput,
+  ProtectivePutStrategy,
+  ProtectiveStrategyInput,
+  ProtectiveStrategy,
+  HedgeRatioInput,
+  HedgeRatioResult,
+  InsuranceCostInput,
+  InsuranceCostBreakdown,
+  HedgeSnapshotInput,
+  HedgeEffectivenessReport,
+  TrackedInsurancePosition,
+} from "./utilities/portfolioInsurance";
+
+// ─── Automated Investment Strategies (#1162, #1163, #1165, #1168) ─────────
+export {
+  DcaStrategy,
+  createDcaStrategy,
+  calculateDcaCostBasis,
+  compareDcaToLumpSum,
+} from "./utilities/dca";
+export type { DcaPurchase, DcaStrategyConfig, DcaPerformance } from "./utilities/dca";
+export {
+  ProfitTakingStrategy,
+  createProfitTakingStrategy,
+  calculateRealizedGain,
+} from "./utilities/profitTaking";
+export type { ProfitTarget, ProfitTakingExecution, ProfitTakingExecutor, ProfitTakingConfig } from "./utilities/profitTaking";
+export {
+  TrailingStopStrategy,
+  createTrailingStopStrategy,
+  calculateTrailingStop,
+} from "./utilities/trailingStop";
+export type { TrailingStopPosition, TrailingStopExecution, TrailingStopExecutor, TrailingStopConfig } from "./utilities/trailingStop";
+export {
+  scoreSentiment,
+  classifySentiment,
+  analyzeSentiment,
+  calculateCompositeSentiment,
+  fetchAndAnalyzeSentiment,
+  calculateSentimentPriceCorrelation,
+} from "./utilities/sentimentAnalysis";
+export type { SentimentLabel, SentimentSample, SentimentSource, SentimentSummary, PriceSentimentPoint } from "./utilities/sentimentAnalysis";

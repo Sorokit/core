@@ -1,0 +1,16 @@
+export type SentimentLabel = "positive" | "neutral" | "negative";
+export interface SentimentSample { source: string; text: string; score: number; label: SentimentLabel; timestamp?: number; }
+export interface SentimentSource { name: string; fetch: () => Promise<unknown> | unknown; }
+export interface SentimentSummary { score: number; label: SentimentLabel; samples: SentimentSample[]; sourceCount: number; }
+export interface PriceSentimentPoint { sentiment: number; priceChange: number; }
+
+const POSITIVE = ["bullish", "buy", "bull", "gain", "growth", "positive", "rise", "rally", "strong", "profit", "up"];
+const NEGATIVE = ["bearish", "sell", "bear", "loss", "negative", "fall", "drop", "crash", "weak", "risk", "down"];
+function tokenScore(text: string): number { const tokens = text.toLowerCase().match(/[a-z]+/g) ?? []; let score = 0; for (const token of tokens) { if (POSITIVE.includes(token)) score += 1; if (NEGATIVE.includes(token)) score -= 1; } return tokens.length === 0 ? 0 : Math.max(-1, Math.min(1, score / Math.sqrt(tokens.length))); }
+function label(score: number): SentimentLabel { return score > 0.05 ? "positive" : score < -0.05 ? "negative" : "neutral"; }
+export function scoreSentiment(text: string): number { if (typeof text !== "string" || !text.trim()) return 0; return tokenScore(text); }
+export function classifySentiment(score: number): SentimentLabel { if (!Number.isFinite(score)) throw new RangeError("score must be finite"); return label(Math.max(-1, Math.min(1, score))); }
+export function analyzeSentiment(text: string, source = "unknown"): SentimentSample { const score = scoreSentiment(text); return { source, text, score, label: label(score) }; }
+export function calculateCompositeSentiment(samples: SentimentSample[]): SentimentSummary { const score = samples.length === 0 ? 0 : samples.reduce((sum, sample) => sum + sample.score, 0) / samples.length; return { score, label: label(score), samples: samples.map((sample) => ({ ...sample })), sourceCount: new Set(samples.map((sample) => sample.source)).size }; }
+export async function fetchAndAnalyzeSentiment(sources: SentimentSource[]): Promise<SentimentSummary> { const samples: SentimentSample[] = []; for (const source of sources) { const raw = await source.fetch(); const texts = Array.isArray(raw) ? raw : [raw]; for (const value of texts) { if (typeof value === "string") samples.push(analyzeSentiment(value, source.name)); else if (value && typeof value === "object" && typeof (value as { text?: unknown }).text === "string") { const text = (value as { text: string }).text; samples.push(analyzeSentiment(text, source.name)); } } } return calculateCompositeSentiment(samples); }
+export function calculateSentimentPriceCorrelation(points: PriceSentimentPoint[]): number { if (points.length < 2) return 0; const meanS = points.reduce((sum, point) => sum + point.sentiment, 0) / points.length; const meanP = points.reduce((sum, point) => sum + point.priceChange, 0) / points.length; let numerator = 0; let sentimentVariance = 0; let priceVariance = 0; for (const point of points) { const s = point.sentiment - meanS; const p = point.priceChange - meanP; numerator += s * p; sentimentVariance += s * s; priceVariance += p * p; } const denominator = Math.sqrt(sentimentVariance * priceVariance); return denominator === 0 ? 0 : numerator / denominator; }
