@@ -108,4 +108,27 @@ describe("reconcileBalances", () => {
     expect(result.positions[1].accountId).toBe("GACC2");
     expect(result.positions[1].convertedValue).toBeCloseTo(300);
   });
+
+  it("matches same-code issued assets by issuer and prefers issuer-specific rates", () => {
+    const accounts = [
+      bal({ assetCode: "USDC", assetIssuer: "ISSUER_A", balance: 10 }),
+      bal({ assetCode: "USDC", assetIssuer: "ISSUER_B", balance: 10 }),
+    ];
+    const result = reconcileBalances(accounts, "USD", {
+      rates: [
+        { from: "USDC", to: "USD", rate: 1 },
+        { from: "USDC", fromIssuer: "ISSUER_A", to: "USD", rate: 2 },
+        { from: "USDC", fromIssuer: "ISSUER_B", to: "USD", rate: 3 },
+      ],
+    });
+
+    expect(result.positions.map((position) => position.convertedValue)).toEqual([20, 30]);
+    expect(result.totalValue).toBe(50);
+  });
+
+  it("treats native XLM as issuer-less when reconciling to XLM", () => {
+    const result = reconcileBalances([bal({ assetCode: "XLM", assetIssuer: null, balance: 12 })], "XLM");
+    expect(result.totalValue).toBe(12);
+    expect(result.discrepancies).toHaveLength(0);
+  });
 });

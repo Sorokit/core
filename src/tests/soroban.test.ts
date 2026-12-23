@@ -5,6 +5,15 @@ import { SorokitErrorCode } from "../shared/response";
 import type { ResolvedNetworkConfig } from "../shared/types";
 import { getContractMethods } from "../soroban/contractMetadata";
 import {
+  classifySorobanRpcError,
+  mapSorobanRpcError,
+} from "../soroban/rpcErrorMapper";
+import {
+  getErrorPatternStats,
+  recordSorobanError,
+  resetErrorPatternAnalytics,
+} from "../soroban/errorPatternAnalytics";
+import {
   clearSnapshots,
   compareSnapshots,
   listSnapshots,

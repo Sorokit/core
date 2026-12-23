@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
   LocalStorageCursorStore,
+  LocalStorageEventDeduplicationStorageAdapter,
   MemoryCursorStore,
+  MemoryEventDeduplicationStorageAdapter,
   PersistentEventDeduplicationStore,
   createCursorStore,
 } from "./cursorStore";
@@ -162,6 +164,42 @@ describe("unaffected stores", () => {
     expect(await store.has("e1")).toBe(true);
     await store.clear();
     expect(await store.has("e1")).toBe(false);
+  });
+
+  it("retains duplicate IDs across store instances sharing a persistent adapter", async () => {
+    const backingStorage = new MemoryStorage();
+    const first = new PersistentEventDeduplicationStore(
+      10,
+      60_000,
+      Date.now,
+      new LocalStorageEventDeduplicationStorageAdapter(backingStorage),
+    );
+    await first.add("event-1");
+
+    const restarted = new PersistentEventDeduplicationStore(
+      10,
+      60_000,
+      Date.now,
+      new LocalStorageEventDeduplicationStorageAdapter(backingStorage),
+    );
+    expect(await restarted.has("event-1")).toBe(true);
+  });
+
+  it("expires old IDs and evicts the oldest ID when at maximum size", async () => {
+    let now = 0;
+    const storage = new MemoryEventDeduplicationStorageAdapter();
+    const store = new PersistentEventDeduplicationStore(2, 10, () => now, storage);
+    await store.add("first");
+    now = 5;
+    await store.add("second");
+    now = 6;
+    await store.add("third");
+
+    expect(await store.has("first")).toBe(false);
+    expect(await store.has("second")).toBe(true);
+    now = 16;
+    expect(await store.has("second")).toBe(false);
+    expect(await store.has("third")).toBe(true);
   });
 });
 

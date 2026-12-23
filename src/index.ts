@@ -10,6 +10,8 @@ export { createSorokitClient } from "./client/createSorokitClient";
 export { chunkRequests, runBatches } from "./network/batchRequests";
 export { createRetryPolicy } from "./network/retryPolicy";
 export type { RetryPolicy, RetryStrategy } from "./network/retryPolicy";
+export { executeWithRetry, isTransientError } from "./network/retryLogic";
+export type { RetryAttemptInfo, RetryOptions } from "./network/retryLogic";
 export { signWebhookPayload, verifyWebhookSignature } from "./security/webhookSigning";
 export { realizedLoss, stopLossTriggered } from "./utilities/stopLoss";
 export type { PositionSide } from "./utilities/stopLoss";
@@ -316,12 +318,15 @@ export type { WalletConnectionState, WalletConnectionEvent, WalletConnectionStat
 export {
   MemoryCursorStore,
   LocalStorageCursorStore,
+  MemoryEventDeduplicationStorageAdapter,
+  LocalStorageEventDeduplicationStorageAdapter,
   PersistentEventDeduplicationStore,
   createCursorStore,
 } from "./streaming/cursorStore";
 export type {
   CursorStore,
   EventDeduplicationStore,
+  EventDeduplicationStorageAdapter,
 } from "./streaming/cursorStore";
 export type {
   CheckNetworkHealthOptions,
@@ -1036,6 +1041,12 @@ export {
   mapSorobanRpcErrorAlias,
 } from "./soroban/rpcErrorMapper";
 export type { SorobanRpcErrorPayload } from "./soroban/rpcErrorMapper";
+export {
+  recordSorobanError,
+  getErrorPatternStats,
+  resetErrorPatternAnalytics,
+} from "./soroban/errorPatternAnalytics";
+export type { ErrorPatternSample, ErrorPatternStats } from "./soroban/errorPatternAnalytics";
 export type {
   ContractDataType,
   ContractDataValidationIssue,
@@ -2213,6 +2224,17 @@ export type {
   KeyExportFormat,
   ExportedKey,
 } from "./security";
+export {
+  configurePrivacyMode,
+  decryptSensitiveField,
+  encryptSensitiveField,
+  getPrivacyModeConfig,
+  isPrivacyModeEnabled,
+  maskSensitiveFields,
+  maskSensitiveValue,
+  resetPrivacyMode,
+} from "./security/privacyMode";
+export type { EncryptedField, PrivacyModeConfig } from "./security/privacyMode";
 
 // â”€â”€â”€ Transaction scheduler (#453) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export { createCache, CacheBuilder } from "./performance/cacheStrategy";
@@ -2426,6 +2448,26 @@ export type {
   TransactionSummary,
 } from "./utilities/transactionComparator";
 
+// ─── Tax lot & cost basis tracking (#1124) ──────────────────────────────────
+export {
+  adjustCostBasis,
+  createTaxLotTracker,
+  exportTaxReport,
+  getTaxReportSummary,
+  recordPurchase,
+  sellLots,
+} from "./utilities/taxLots";
+export type {
+  CostBasisMethod,
+  ConsumedLot,
+  RecordPurchaseInput,
+  SaleResult,
+  SellLotsInput,
+  TaxLot,
+  TaxLotTracker,
+  TaxReportSummary,
+} from "./utilities/taxLots";
+
 export type {
   FundingNetwork,
   ProviderFundOutcome,
@@ -2552,3 +2594,33 @@ export type {
   HedgeEffectivenessReport,
   TrackedInsurancePosition,
 } from "./utilities/portfolioInsurance";
+
+// ─── Automated Investment Strategies (#1162, #1163, #1165, #1168) ─────────
+export {
+  DcaStrategy,
+  createDcaStrategy,
+  calculateDcaCostBasis,
+  compareDcaToLumpSum,
+} from "./utilities/dca";
+export type { DcaPurchase, DcaStrategyConfig, DcaPerformance } from "./utilities/dca";
+export {
+  ProfitTakingStrategy,
+  createProfitTakingStrategy,
+  calculateRealizedGain,
+} from "./utilities/profitTaking";
+export type { ProfitTarget, ProfitTakingExecution, ProfitTakingExecutor, ProfitTakingConfig } from "./utilities/profitTaking";
+export {
+  TrailingStopStrategy,
+  createTrailingStopStrategy,
+  calculateTrailingStop,
+} from "./utilities/trailingStop";
+export type { TrailingStopPosition, TrailingStopExecution, TrailingStopExecutor, TrailingStopConfig } from "./utilities/trailingStop";
+export {
+  scoreSentiment,
+  classifySentiment,
+  analyzeSentiment,
+  calculateCompositeSentiment,
+  fetchAndAnalyzeSentiment,
+  calculateSentimentPriceCorrelation,
+} from "./utilities/sentimentAnalysis";
+export type { SentimentLabel, SentimentSample, SentimentSource, SentimentSummary, PriceSentimentPoint } from "./utilities/sentimentAnalysis";
