@@ -998,6 +998,12 @@ export {
   mapSorobanRpcErrorAlias,
 } from "./soroban/rpcErrorMapper";
 export type { SorobanRpcErrorPayload } from "./soroban/rpcErrorMapper";
+export {
+  recordSorobanError,
+  getErrorPatternStats,
+  resetErrorPatternAnalytics,
+} from "./soroban/errorPatternAnalytics";
+export type { ErrorPatternSample, ErrorPatternStats } from "./soroban/errorPatternAnalytics";
 export type {
   ContractDataType,
   ContractDataValidationIssue,
@@ -2387,6 +2393,26 @@ export type {
   OperationDiff as TransactionDiffItem,
   TransactionSummary,
 } from "./utilities/transactionComparator";
+
+// ─── Tax lot & cost basis tracking (#1124) ──────────────────────────────────
+export {
+  adjustCostBasis,
+  createTaxLotTracker,
+  exportTaxReport,
+  getTaxReportSummary,
+  recordPurchase,
+  sellLots,
+} from "./utilities/taxLots";
+export type {
+  CostBasisMethod,
+  ConsumedLot,
+  RecordPurchaseInput,
+  SaleResult,
+  SellLotsInput,
+  TaxLot,
+  TaxLotTracker,
+  TaxReportSummary,
+} from "./utilities/taxLots";
 
 export type {
   FundingNetwork,

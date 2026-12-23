@@ -5,6 +5,15 @@ import { SorokitErrorCode } from "../shared/response";
 import type { ResolvedNetworkConfig } from "../shared/types";
 import { getContractMethods } from "../soroban/contractMetadata";
 import {
+  classifySorobanRpcError,
+  mapSorobanRpcError,
+} from "../soroban/rpcErrorMapper";
+import {
+  getErrorPatternStats,
+  recordSorobanError,
+  resetErrorPatternAnalytics,
+} from "../soroban/errorPatternAnalytics";
+import {
   clearSnapshots,
   compareSnapshots,
   listSnapshots,
@@ -3639,5 +3648,107 @@ describe("contract method visibility and authorization (#383)", () => {
       expect(result.error.message).toContain("Expected 1 argument");
     }
     expect(mockSimulateTransaction).not.toHaveBeenCalled();
+  });
+});
+
+describe("Soroban error classification and recovery (#1116)", () => {
+  it("classifies a rate-limited RPC failure", () => {
+    expect(classifySorobanRpcError({ status: 429, message: "too many requests" })).toBe(
+      SorokitErrorCode.RATE_LIMITED,
+    );
+  });
+
+  it("classifies an insufficient-fee RPC failure", () => {
+    expect(classifySorobanRpcError({ message: "insufficient fee for transaction" })).toBe(
+      SorokitErrorCode.INSUFFICIENT_FEE,
+    );
+  });
+
+  it("classifies a resource-limit-exceeded RPC failure", () => {
+    expect(classifySorobanRpcError({ message: "budget exceeded during execution" })).toBe(
+      SorokitErrorCode.RESOURCE_LIMIT_EXCEEDED,
+    );
+  });
+
+  it("falls back to CONTRACT_INVOKE_FAILED for an unrecognized failure", () => {
+    expect(classifySorobanRpcError({ message: "something unexpected happened" })).toBe(
+      SorokitErrorCode.CONTRACT_INVOKE_FAILED,
+    );
+  });
+
+  it("attaches retryable recovery guidance for a rate-limited error", () => {
+    const mapped = mapSorobanRpcError({ status: 429, message: "too many requests" });
+    expect(mapped.code).toBe(SorokitErrorCode.RATE_LIMITED);
+    expect(mapped.recovery?.retryable).toBe(true);
+    expect(mapped.recovery?.action).toMatch(/retry/i);
+  });
+
+  it("attaches non-retryable recovery guidance for an unrecognized error", () => {
+    const mapped = mapSorobanRpcError({ message: "totally unknown failure" });
+    expect(mapped.recovery?.retryable).toBe(false);
+  });
+});
+
+describe("Soroban error pattern analytics (#1116)", () => {
+  beforeEach(() => {
+    resetErrorPatternAnalytics();
+  });
+
+  it("starts with empty stats", () => {
+    const stats = getErrorPatternStats();
+    expect(stats.totalCount).toBe(0);
+    expect(stats.mostFrequentCode).toBeNull();
+    expect(stats.recentSamples).toEqual([]);
+  });
+
+  it("records a classified error's code and message", () => {
+    recordSorobanError({ code: SorokitErrorCode.RATE_LIMITED, message: "rate limited" });
+    const stats = getErrorPatternStats();
+    expect(stats.totalCount).toBe(1);
+    expect(stats.countsByCode[SorokitErrorCode.RATE_LIMITED]).toBe(1);
+    expect(stats.mostFrequentCode).toBe(SorokitErrorCode.RATE_LIMITED);
+    expect(stats.recentSamples).toHaveLength(1);
+    expect(stats.recentSamples[0].message).toBe("rate limited");
+  });
+
+  it("tracks the most frequent error code across multiple recordings", () => {
+    recordSorobanError({ code: SorokitErrorCode.RATE_LIMITED, message: "a" });
+    recordSorobanError({ code: SorokitErrorCode.INSUFFICIENT_FEE, message: "b" });
+    recordSorobanError({ code: SorokitErrorCode.INSUFFICIENT_FEE, message: "c" });
+
+    const stats = getErrorPatternStats();
+    expect(stats.totalCount).toBe(3);
+    expect(stats.mostFrequentCode).toBe(SorokitErrorCode.INSUFFICIENT_FEE);
+    expect(stats.countsByCode[SorokitErrorCode.INSUFFICIENT_FEE]).toBe(2);
+    expect(stats.countsByCode[SorokitErrorCode.RATE_LIMITED]).toBe(1);
+  });
+
+  it("caps recent samples and drops the oldest ones first", () => {
+    for (let i = 0; i < 105; i++) {
+      recordSorobanError({ code: SorokitErrorCode.CONTRACT_INVOKE_FAILED, message: `error-${i}` });
+    }
+    const stats = getErrorPatternStats();
+    expect(stats.totalCount).toBe(105);
+    expect(stats.recentSamples).toHaveLength(100);
+    expect(stats.recentSamples[0].message).toBe("error-5");
+    expect(stats.recentSamples[stats.recentSamples.length - 1].message).toBe("error-104");
+  });
+
+  it("mapSorobanRpcError automatically records the classified error", () => {
+    mapSorobanRpcError({ status: 429, message: "too many requests" });
+    mapSorobanRpcError({ message: "insufficient fee for transaction" });
+
+    const stats = getErrorPatternStats();
+    expect(stats.totalCount).toBe(2);
+    expect(stats.countsByCode[SorokitErrorCode.RATE_LIMITED]).toBe(1);
+    expect(stats.countsByCode[SorokitErrorCode.INSUFFICIENT_FEE]).toBe(1);
+  });
+
+  it("resetErrorPatternAnalytics clears all accumulated stats", () => {
+    recordSorobanError({ code: SorokitErrorCode.RATE_LIMITED, message: "a" });
+    resetErrorPatternAnalytics();
+    const stats = getErrorPatternStats();
+    expect(stats.totalCount).toBe(0);
+    expect(stats.countsByCode).toEqual({});
   });
 });
