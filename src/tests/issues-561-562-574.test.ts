@@ -41,6 +41,53 @@ describe("issue #561: Horizon SSE transaction stream", () => {
     );
   });
 
+  it("reconstructs split events with LF, CRLF, and CR separators and multiline data", async () => {
+    const body = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('data: {"hash":"split",\r'));
+        controller.enqueue(new TextEncoder().encode('\ndata: "successful":true,"paging_token":"43"}\r\n\r'));
+        controller.enqueue(new TextEncoder().encode('\n'));
+        controller.enqueue(new TextEncoder().encode('data: {"hash":"bare-cr"}\r\r'));
+        controller.close();
+      },
+    });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(body, {
+      status: 200,
+      headers: { "content-type": "text/event-stream" },
+    })));
+
+    const results = [];
+    for await (const result of streamTransactionsSSE("https://horizon.example", "GABC", {}, { fallback: (async function* () { yield ok({ transactions: [], nextCursor: null }); })() })) results.push(result);
+    expect(results).toHaveLength(2);
+    expect(results[0]?.status).toBe("ok");
+    if (results[0]?.status === "ok") {
+      expect(results[0].data.transactions[0]?.hash).toBe("split");
+      expect(results[0].data.nextCursor).toBe("43");
+    }
+    if (results[1]?.status === "ok") expect(results[1].data.transactions[0]?.hash).toBe("bare-cr");
+  });
+
+  it("processes a valid buffered event at EOF but does not emit incomplete payloads", async () => {
+    const createResponse = (payload: string) => new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(payload));
+        controller.close();
+      },
+    }), { status: 200, headers: { "content-type": "text/event-stream" } });
+    const fallback = (async function* () { yield ok({ transactions: [], nextCursor: null }); })();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(createResponse('data: {"hash":"eof"}')));
+    const results = [];
+    for await (const result of streamTransactionsSSE("https://horizon.example", "GABC", {}, { fallback })) results.push(result);
+    expect(results[0]?.status).toBe("ok");
+    if (results[0]?.status === "ok") expect(results[0].data.transactions[0]?.hash).toBe("eof");
+
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(createResponse('data: {"hash":')));
+    const invalid = [];
+    for await (const result of streamTransactionsSSE("https://horizon.example", "GABC", {}, { fallback: (async function* () { yield ok({ transactions: [], nextCursor: null }); })() })) invalid.push(result);
+    expect(invalid.some((result) => result.status === "error")).toBe(true);
+    expect(invalid.some((result) => result.status === "ok" && result.data.transactions.length > 0)).toBe(false);
+  });
+
   it("falls back when Horizon does not offer SSE", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("", { status: 406 })));
     const fallback = (async function* () {

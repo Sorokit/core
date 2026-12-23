@@ -3,3 +3,7 @@ export * from "./liquidations";
 export * from "./priceMonitoring";
 export * from "./marketMaking";
 export * from "./portfolioInsurance";
+export * from "./dca";
+export * from "./profitTaking";
+export * from "./trailingStop";
+export * from "./sentimentAnalysis";

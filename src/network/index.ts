@@ -3,6 +3,8 @@ export type { AdaptiveRateLimiterOptions, RateLimitState, RateLimitedResponse } 
 export { RateLimitTracker, createRateLimitTracker } from "./rateLimitTracker";
 export type { RateLimitUsage, RateLimitTrackerOptions } from "./rateLimitTracker";
 export { executeWithTimeout } from "./timeoutHandler";
+export { executeWithRetry, isTransientError } from "./retryLogic";
+export type { RetryAttemptInfo, RetryOptions } from "./retryLogic";
 export { resolveNetwork } from "./resolveNetwork";
 export type { NetworkOverrides } from "./resolveNetwork";
 export * from "./fallback";

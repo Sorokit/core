@@ -5,6 +5,7 @@ import {
   type SorokitResult,
   err,
 } from "../shared/response";
+import { recordSorobanError } from "./errorPatternAnalytics";
 
 export interface SorobanRpcErrorPayload {
   error?: unknown;
@@ -62,7 +63,10 @@ export function mapSorobanRpcError(cause: unknown): SorokitError {
         ? { retryable: false, action: "Reduce contract work or split the operation before retrying." }
         : { retryable: false, action: "Inspect the Soroban RPC details and correct the transaction or contract inputs." };
   const result = err(code, `Soroban RPC error: ${message}`, cause, undefined, { recovery });
-  if (result.status === "error") return result.error;
+  if (result.status === "error") {
+    recordSorobanError(result.error);
+    return result.error;
+  }
   throw new Error("Unexpected successful Soroban RPC error mapping");
 }
 

@@ -127,6 +127,7 @@ const DEFAULT_CONFIG: Required<TransactionQueueConfig> = {
  */
 export class TransactionQueue {
   private queue: Map<string, QueuedTransaction> = new Map();
+  private readonly retryAvailableAt = new Map<string, number>();
   private config: Required<TransactionQueueConfig>;
   private processingScheduleId?: NodeJS.Timeout | undefined;
   private batchCounter: number = 0;
@@ -137,7 +138,11 @@ export class TransactionQueue {
    * @param config - Queue configuration (optional)
    */
   constructor(config?: TransactionQueueConfig) {
-    this.config = { ...DEFAULT_CONFIG, ...config };
+    this.config = {
+      ...DEFAULT_CONFIG,
+      ...config,
+      retryPolicy: { ...DEFAULT_CONFIG.retryPolicy, ...config?.retryPolicy },
+    };
   }
 
   /**
@@ -220,6 +225,7 @@ export class TransactionQueue {
       };
 
       this.queue.set(id, transaction);
+      this.retryAvailableAt.delete(id);
       return ok(transaction);
     } catch (error) {
       return err(
@@ -282,7 +288,7 @@ export class TransactionQueue {
     // Sort by priority (critical > high > normal > low)
     const priorityOrder = { critical: 0, high: 1, normal: 2, low: 3 };
     const sortedTxs = Array.from(this.queue.values())
-      .filter((tx) => tx.status === "pending")
+      .filter((tx) => tx.status === "pending" && (this.retryAvailableAt.get(tx.id) ?? 0) <= Date.now())
       .sort((a, b) => priorityOrder[a.priority] - priorityOrder[b.priority]);
 
     for (const tx of sortedTxs) {
@@ -332,6 +338,7 @@ export class TransactionQueue {
     }
 
     tx.status = "completed";
+    this.retryAvailableAt.delete(id);
     tx.completedAt = Date.now();
     if (resultHash) {
       tx.resultHash = resultHash;
@@ -367,12 +374,16 @@ export class TransactionQueue {
     tx.error = error;
     tx.retryCount++;
 
-    if (tx.retryCount < tx.maxRetries) {
+    if (tx.retryCount <= tx.maxRetries) {
       tx.status = "pending";
+      const multiplier = this.config.retryPolicy.backoffMultiplier ?? 1;
+      const delay = this.config.retryPolicy.retryDelayMs * multiplier ** (tx.retryCount - 1);
+      this.retryAvailableAt.set(id, Date.now() + delay);
       return ok("retry");
     }
 
     tx.status = "failed";
+    this.retryAvailableAt.delete(id);
     return ok("failed");
   }
 
@@ -427,6 +438,7 @@ export class TransactionQueue {
     }
 
     this.queue.delete(id);
+    this.retryAvailableAt.delete(id);
     return ok(undefined);
   }
 
@@ -440,10 +452,12 @@ export class TransactionQueue {
   clear(status?: QueueItemStatus): void {
     if (!status) {
       this.queue.clear();
+      this.retryAvailableAt.clear();
     } else {
       for (const [id, tx] of this.queue.entries()) {
         if (tx.status === status) {
           this.queue.delete(id);
+          this.retryAvailableAt.delete(id);
         }
       }
     }

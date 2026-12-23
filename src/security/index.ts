@@ -21,3 +21,16 @@ export type {
   KeyExportFormat,
   ExportedKey,
 } from "./keyManagement";
+
+export {
+  configurePrivacyMode,
+  decryptSensitiveField,
+  encryptSensitiveField,
+  getPrivacyModeConfig,
+  isPrivacyModeEnabled,
+  maskSensitiveFields,
+  maskSensitiveValue,
+  resetPrivacyMode,
+} from "./privacyMode";
+
+export type { EncryptedField, PrivacyModeConfig } from "./privacyMode";
