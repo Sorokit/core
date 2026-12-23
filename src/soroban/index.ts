@@ -604,3 +604,17 @@ export type { ContractDurability } from "./stateQueries";
 export { parseABI, buildABI } from "./abiParser";
 export type { ParsedABI, ParsedAbiMethod, ParsedAbiArg } from "./abiParser";
 export { generateInterface } from "./interfaceGenerator";
+export {
+  detectTokenStandard,
+  clearTokenStandardCache,
+  routeTokenOperation,
+  routeDetectedTokenOperation,
+  toFractionalShareUnits,
+  fromFractionalShareUnits,
+} from "./tokenStandard";
+export type {
+  TokenStandard,
+  TokenStandardInfo,
+  TokenStandardDetectionOptions,
+  TokenStandardHandlers,
+} from "./tokenStandard";
