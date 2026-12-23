@@ -10,6 +10,8 @@ export { createSorokitClient } from "./client/createSorokitClient";
 export { chunkRequests, runBatches } from "./network/batchRequests";
 export { createRetryPolicy } from "./network/retryPolicy";
 export type { RetryPolicy, RetryStrategy } from "./network/retryPolicy";
+export { executeWithRetry, isTransientError } from "./network/retryLogic";
+export type { RetryAttemptInfo, RetryOptions } from "./network/retryLogic";
 export { signWebhookPayload, verifyWebhookSignature } from "./security/webhookSigning";
 export { realizedLoss, stopLossTriggered } from "./utilities/stopLoss";
 export type { PositionSide } from "./utilities/stopLoss";
@@ -2181,6 +2183,17 @@ export type {
   KeyExportFormat,
   ExportedKey,
 } from "./security";
+export {
+  configurePrivacyMode,
+  decryptSensitiveField,
+  encryptSensitiveField,
+  getPrivacyModeConfig,
+  isPrivacyModeEnabled,
+  maskSensitiveFields,
+  maskSensitiveValue,
+  resetPrivacyMode,
+} from "./security/privacyMode";
+export type { EncryptedField, PrivacyModeConfig } from "./security/privacyMode";
 
 // â”€â”€â”€ Transaction scheduler (#453) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export { createCache, CacheBuilder } from "./performance/cacheStrategy";

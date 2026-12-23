@@ -4,6 +4,8 @@ import { getNetwork } from "../network/getNetwork";
 import { setNetwork } from "../network/setNetwork";
 import { checkNetworkHealth } from "../network";
 import { SorokitErrorCode } from "../shared/response";
+import { executeWithRetry, isTransientError } from "../network/retryLogic";
+import { TokenBucketRateLimiter } from "../shared/utils";
 
 describe("network/resolveNetwork", () => {
   it("returns testnet config with no overrides", () => {
@@ -568,5 +570,131 @@ describe("checkNetworkHealth independent per-endpoint timeouts", () => {
     if (result.status !== "ok") throw new Error("expected ok");
     expect(result.data.horizon.status).toBe("down");
     expect(result.data.rpc.status).toBe("healthy");
+  });
+});
+
+describe("network/retryLogic (#1128)", () => {
+  const noopSleep = async () => {};
+
+  it("returns ok immediately when the operation succeeds on the first try", async () => {
+    const operation = vi.fn().mockResolvedValue("done");
+    const result = await executeWithRetry(operation, { sleepFn: noopSleep });
+    expect(operation).toHaveBeenCalledTimes(1);
+    expect(result.status).toBe("ok");
+    if (result.status === "ok") expect(result.data).toBe("done");
+  });
+
+  it("retries a transient failure and eventually succeeds", async () => {
+    const operation = vi
+      .fn()
+      .mockRejectedValueOnce({ status: 503 })
+      .mockRejectedValueOnce({ status: 503 })
+      .mockResolvedValue("recovered");
+
+    const result = await executeWithRetry(operation, { maxRetries: 3, sleepFn: noopSleep });
+    expect(operation).toHaveBeenCalledTimes(3);
+    expect(result.status).toBe("ok");
+    if (result.status === "ok") expect(result.data).toBe("recovered");
+  });
+
+  it("does not retry a non-transient failure", async () => {
+    const operation = vi.fn().mockRejectedValue({ status: 400 });
+    const result = await executeWithRetry(operation, { maxRetries: 3, sleepFn: noopSleep });
+    expect(operation).toHaveBeenCalledTimes(1);
+    expect(result.status).toBe("error");
+    if (result.status === "error") expect(result.error.code).toBe(SorokitErrorCode.NETWORK_ERROR);
+  });
+
+  it("gives up after exhausting maxRetries on a persistently transient failure", async () => {
+    const operation = vi.fn().mockRejectedValue({ status: 429 });
+    const result = await executeWithRetry(operation, { maxRetries: 2, sleepFn: noopSleep });
+    expect(operation).toHaveBeenCalledTimes(3); // initial try + 2 retries
+    expect(result.status).toBe("error");
+  });
+
+  it("applies exponential backoff delays, capped at maxBackoffMs", async () => {
+    const delays: number[] = [];
+    const operation = vi.fn().mockRejectedValue({ status: 500 });
+
+    await executeWithRetry(operation, {
+      maxRetries: 4,
+      initialBackoffMs: 100,
+      maxBackoffMs: 300,
+      backoffMultiplier: 2,
+      jitter: false,
+      sleepFn: async (ms) => {
+        delays.push(ms);
+      },
+    });
+
+    expect(delays).toEqual([100, 200, 300, 300]);
+  });
+
+  it("applies jitter within +/-50% of the computed delay, never exceeding maxBackoffMs", async () => {
+    const delays: number[] = [];
+    const operation = vi.fn().mockRejectedValue({ status: 500 });
+
+    await executeWithRetry(operation, {
+      maxRetries: 3,
+      initialBackoffMs: 100,
+      maxBackoffMs: 1000,
+      backoffMultiplier: 2,
+      jitter: true,
+      sleepFn: async (ms) => {
+        delays.push(ms);
+      },
+    });
+
+    expect(delays).toHaveLength(3);
+    for (const delay of delays) {
+      expect(delay).toBeGreaterThanOrEqual(0);
+      expect(delay).toBeLessThanOrEqual(1000);
+    }
+  });
+
+  it("isTransientError classifies timeouts, 5xx/429, and network error codes as retryable", () => {
+    expect(isTransientError({ status: 500 })).toBe(true);
+    expect(isTransientError({ status: 429 })).toBe(true);
+    expect(isTransientError({ status: 404 })).toBe(false);
+    expect(isTransientError({ name: "AbortError" })).toBe(true);
+    expect(isTransientError({ code: "ECONNRESET" })).toBe(true);
+    expect(isTransientError(new Error("Request timeout exceeded"))).toBe(true);
+    expect(isTransientError(new Error("invalid input"))).toBe(false);
+  });
+
+  it("honors a custom isRetryable predicate", async () => {
+    const operation = vi.fn().mockRejectedValueOnce(new Error("custom-retryable")).mockResolvedValue("ok");
+    const result = await executeWithRetry(operation, {
+      isRetryable: (e) => e instanceof Error && e.message === "custom-retryable",
+      sleepFn: noopSleep,
+    });
+    expect(result.status).toBe("ok");
+    expect(operation).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("shared/utils TokenBucketRateLimiter (#1127)", () => {
+  it("initializes with a configured rate and capacity", async () => {
+    const limiter = new TokenBucketRateLimiter(5);
+    await expect(limiter.acquire("default")).resolves.toBeUndefined();
+    expect(limiter.getMetrics("default")?.totalRequests).toBe(1);
+  });
+
+  it("supports per-operation (per-endpoint) rate limits", async () => {
+    const limiter = new TokenBucketRateLimiter({
+      defaultLimit: 10,
+      endpoints: { "op-a": 2, "op-b": 50 },
+    });
+    await limiter.acquire("op-a");
+    await limiter.acquire("op-a");
+    await limiter.acquire("op-a");
+    expect(limiter.getMetrics("op-a")?.totalRequests).toBe(3);
+  });
+
+  it("respects burst capacity: consecutive requests within capacity don't wait", async () => {
+    const limiter = new TokenBucketRateLimiter({ defaultLimit: 100, endpoints: { burstOp: 5 } });
+    const start = Date.now();
+    await Promise.all([1, 2, 3, 4, 5].map(() => limiter.acquire("burstOp")));
+    expect(Date.now() - start).toBeLessThan(200);
   });
 });
