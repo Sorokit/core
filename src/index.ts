@@ -313,12 +313,15 @@ export type { WalletConnectionState, WalletConnectionEvent, WalletConnectionStat
 export {
   MemoryCursorStore,
   LocalStorageCursorStore,
+  MemoryEventDeduplicationStorageAdapter,
+  LocalStorageEventDeduplicationStorageAdapter,
   PersistentEventDeduplicationStore,
   createCursorStore,
 } from "./streaming/cursorStore";
 export type {
   CursorStore,
   EventDeduplicationStore,
+  EventDeduplicationStorageAdapter,
 } from "./streaming/cursorStore";
 export type {
   CheckNetworkHealthOptions,
