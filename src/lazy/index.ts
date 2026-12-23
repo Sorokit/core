@@ -38,6 +38,7 @@ import type {
   AnchorRequestOptions,
   Sep10AuthOptions,
   Sep24InteractiveResult,
+  TrackSep24TransactionOptions,
 } from "../integration/anchors";
 import type {
   DirectPaymentAsset,
@@ -193,6 +194,14 @@ export async function initiateSep24Interactive(anchorUrl: string, asset: AnchorA
 
 export async function getSep6TransactionStatus(anchorUrl: string, id: string, options?: AnchorRequestOptions): Promise<SorokitResult<Record<string, unknown>>> {
   return (await import("../integration/anchors")).getSep6TransactionStatus(anchorUrl, id, options);
+}
+
+export async function getSep24TransactionStatus(anchorUrl: string, id: string, options?: AnchorRequestOptions): Promise<SorokitResult<Record<string, unknown>>> {
+  return (await import("../integration/anchors")).getSep24TransactionStatus(anchorUrl, id, options);
+}
+
+export async function trackSep24Transaction(anchorUrl: string, id: string, options?: TrackSep24TransactionOptions): Promise<SorokitResult<Record<string, unknown>>> {
+  return (await import("../integration/anchors")).trackSep24Transaction(anchorUrl, id, options);
 }
 
 export async function initiateDeposit(serverUrl: string, asset: Sep6FlowAsset, options?: Sep6FlowRequestOptions): Promise<SorokitResult<Record<string, unknown>>> {

@@ -19,6 +19,19 @@ export { getBalances } from "./getBalances";
 export { getAssetBalances } from "./getAssetBalances";
 export { getMultipleAssetBalances } from "./getMultipleAssetBalances";
 export { streamAccount } from "./streamAccount";
+export {
+  BalanceNotificationMonitor,
+  createBalanceNotificationMonitor,
+  getBalanceChanges,
+} from "./balanceNotifications";
+export type {
+  BalanceChangeNotification,
+  BalanceThresholdNotification,
+  BalanceThresholdRule,
+  BalanceChangeListener,
+  BalanceThresholdListener,
+  BalanceNotificationMonitorOptions,
+} from "./balanceNotifications";
 export { subscribeToAccountEvents } from "./subscriptions";
 export { evaluateBalanceAlerts } from "./balanceAlerts";
 export { createBalanceAlert } from "./createBalanceAlert";

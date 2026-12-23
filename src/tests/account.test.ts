@@ -2916,3 +2916,47 @@ describe("streamAccount — emitOnStart, maxPolls, AbortSignal, mid-stream error
     }, 10_000);
   });
 });
+
+
+describe("real-time balance notifications", () => {
+  it("reports exact balance deltas to multiple listeners and fires below-threshold callbacks", async () => {
+    const pk = "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWNA";
+    const makeBalance = (balance: string) => ({
+      assetType: "native" as const,
+      assetCode: "XLM",
+      assetIssuer: null,
+      balance,
+      balanceFloat: Number(balance),
+    });
+    accountMockState.results = [
+      { ...createAccount("1"), balances: [makeBalance("10")] },
+      { ...createAccount("2"), balances: [makeBalance("9.8999999")] },
+    ];
+    accountMockState.index = 0;
+    const { BalanceNotificationMonitor } = await import("../account/balanceNotifications");
+    const monitor = new BalanceNotificationMonitor("https://horizon.test", pk, {
+      stream: { maxPolls: 2, intervalMs: 1 },
+    });
+    const firstListener = vi.fn();
+    const secondListener = vi.fn();
+    const thresholdListener = vi.fn();
+    monitor.subscribe(firstListener);
+    monitor.subscribe(secondListener);
+    monitor.subscribeBelowThreshold(
+      { assetCode: "XLM", assetIssuer: null, below: 9.95 },
+      thresholdListener,
+    );
+
+    await monitor.start();
+
+    expect(firstListener).toHaveBeenCalledTimes(2);
+    expect(secondListener).toHaveBeenCalledTimes(2);
+    expect(firstListener.mock.calls[1]?.[0]).toEqual(expect.objectContaining({
+      oldBalance: "10",
+      newBalance: "9.8999999",
+      delta: "-0.1000001",
+    }));
+    expect(thresholdListener).toHaveBeenCalledOnce();
+    expect(thresholdListener.mock.calls[0]?.[0].threshold).toBe(9.95);
+  });
+});

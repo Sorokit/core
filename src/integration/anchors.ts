@@ -37,6 +37,8 @@ export interface AnchorRequestOptions {
   amount?: string;
   type?: string;
   authToken?: string;
+  /** Optional HTTPS endpoint the anchor may call with transfer updates. */
+  callbackUrl?: string;
   params?: Record<string, string>;
 }
 
@@ -239,6 +241,11 @@ async function authorizedFetch(
   if (options.accountId) body.set("account", options.accountId);
   if (options.amount) body.set("amount", options.amount);
   if (options.type) body.set("type", options.type);
+  if (options.callbackUrl) {
+    const callbackUrl = asUrl(options.callbackUrl);
+    if (!callbackUrl) throw new Error("Callback URL must use HTTPS.");
+    body.set("callback_url", callbackUrl.toString());
+  }
   for (const [key, value] of Object.entries(options.params ?? {})) body.set(key, value);
 
   const send = (token?: string) => {
@@ -354,4 +361,73 @@ export async function getSep6TransactionStatus(
   } catch (cause) {
     return err(SorokitErrorCode.NETWORK_ERROR, "SEP-6 transaction status lookup failed.", cause);
   }
+}
+
+/** Query the status/details for a SEP-24 interactive transaction. */
+export async function getSep24TransactionStatus(
+  anchorUrl: string,
+  id: string,
+  options: AnchorRequestOptions = {},
+): Promise<SorokitResult<Record<string, unknown>>> {
+  if (!id.trim()) return err(SorokitErrorCode.VALIDATION, "A transaction ID is required.");
+  try {
+    const toml = await loadToml(anchorUrl, {
+      timeoutMs: options.timeoutMs ?? 15_000,
+      ...(options.ttlMs !== undefined ? { ttlMs: options.ttlMs } : {}),
+    });
+    const server = toml.TRANSFER_SERVER_SEP0024 ? asUrl(toml.TRANSFER_SERVER_SEP0024) : null;
+    if (!server) return err(SorokitErrorCode.INVALID_CONFIG, "Anchor has no valid TRANSFER_SERVER_SEP0024 in stellar.toml.");
+    const endpoint = new URL("transaction", `${server.toString().replace(/\/$/, "")}/`);
+    const response = await authorizedFetch(anchorUrl, endpoint, { ...options, params: { id, ...options.params } }, "GET");
+    return ok(await response.json() as Record<string, unknown>);
+  } catch (cause) {
+    return err(SorokitErrorCode.NETWORK_ERROR, "SEP-24 transaction status lookup failed.", cause);
+  }
+}
+
+export interface TrackSep24TransactionOptions extends AnchorRequestOptions {
+  pollIntervalMs?: number;
+  maxAttempts?: number;
+  signal?: AbortSignal;
+  onUpdate?: (transaction: Record<string, unknown>) => void;
+}
+
+const SEP24_TERMINAL_STATUSES = new Set(["completed", "refunded", "expired", "error"]);
+
+/** Poll a SEP-24 transaction and report each status update until terminal or stopped. */
+export async function trackSep24Transaction(
+  anchorUrl: string,
+  id: string,
+  options: TrackSep24TransactionOptions = {},
+): Promise<SorokitResult<Record<string, unknown>>> {
+  const maxAttempts = options.maxAttempts ?? 30;
+  const pollIntervalMs = options.pollIntervalMs ?? 5_000;
+  if (!Number.isInteger(maxAttempts) || maxAttempts < 1 || !Number.isFinite(pollIntervalMs) || pollIntervalMs < 0) {
+    return err(SorokitErrorCode.VALIDATION, "Polling attempts must be positive and interval must be non-negative.");
+  }
+
+  let lastResult: SorokitResult<Record<string, unknown>> | undefined;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    if (options.signal?.aborted) break;
+    const result = await getSep24TransactionStatus(anchorUrl, id, options);
+    if (result.status === "error") return result;
+    lastResult = result;
+    options.onUpdate?.(result.data);
+    const transaction = result.data.transaction;
+    const status = transaction && typeof transaction === "object"
+      ? (transaction as Record<string, unknown>).status
+      : result.data.status;
+    if (typeof status === "string" && SEP24_TERMINAL_STATUSES.has(status.toLowerCase())) return result;
+    if (attempt + 1 < maxAttempts && !options.signal?.aborted) {
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, pollIntervalMs);
+        options.signal?.addEventListener("abort", () => {
+          clearTimeout(timer);
+          resolve();
+        }, { once: true });
+      });
+    }
+  }
+  if (lastResult) return lastResult;
+  return err(SorokitErrorCode.VALIDATION, "SEP-24 transaction polling was stopped before the first update.");
 }

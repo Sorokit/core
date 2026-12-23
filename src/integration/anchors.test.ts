@@ -101,3 +101,68 @@ describe("getAnchorInfo", () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
 });
+
+
+describe("SEP-24 transaction tracking", () => {
+  beforeEach(() => clearAnchorCache());
+
+  it("submits HTTPS callback URLs and returns a valid interactive flow", async () => {
+    vi.spyOn(StellarToml.Resolver, "resolve").mockResolvedValue({
+      TRANSFER_SERVER_SEP0024: "https://anchor.example.com/sep24",
+    } as never);
+    const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      expect(init?.method).toBe("POST");
+      expect((init?.body as FormData).get("callback_url")).toBe("https://client.example.com/hooks/transfers");
+      return new Response(JSON.stringify({ id: "tx-1", url: "https://anchor.example.com/flow/tx-1" }), { status: 200 });
+    });
+    const { initiateSep24Interactive } = await import("./anchors");
+
+    const result = await initiateSep24Interactive("https://anchor.example.com", { code: "USDC" }, {
+      callbackUrl: "https://client.example.com/hooks/transfers",
+      fetch: fetcher as typeof fetch,
+    });
+
+    expect(result.status).toBe("ok");
+    expect(fetcher).toHaveBeenCalledOnce();
+  });
+
+  it("polls SEP-24 status updates until a terminal status is reached", async () => {
+    vi.spyOn(StellarToml.Resolver, "resolve").mockResolvedValue({
+      TRANSFER_SERVER_SEP0024: "https://anchor.example.com/sep24",
+    } as never);
+    const statuses = ["pending_user_transfer_start", "pending_anchor", "completed"];
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({
+      transaction: { id: "tx-1", status: statuses.shift() },
+    }), { status: 200 }));
+    const onUpdate = vi.fn();
+    const { trackSep24Transaction } = await import("./anchors");
+
+    const result = await trackSep24Transaction("https://anchor.example.com", "tx-1", {
+      fetch: fetcher as typeof fetch,
+      pollIntervalMs: 0,
+      maxAttempts: 5,
+      onUpdate,
+    });
+
+    expect(result.status).toBe("ok");
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    expect(onUpdate).toHaveBeenCalledTimes(3);
+    if (result.status === "ok") expect((result.data.transaction as any).status).toBe("completed");
+  });
+
+  it("rejects non-HTTPS callback URLs without sending a request", async () => {
+    vi.spyOn(StellarToml.Resolver, "resolve").mockResolvedValue({
+      TRANSFER_SERVER_SEP0024: "https://anchor.example.com/sep24",
+    } as never);
+    const fetcher = vi.fn();
+    const { initiateSep24Interactive } = await import("./anchors");
+
+    const result = await initiateSep24Interactive("https://anchor.example.com", { code: "USDC" }, {
+      callbackUrl: "http://client.example.com/hook",
+      fetch: fetcher as typeof fetch,
+    });
+
+    expect(result.status).toBe("error");
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+});

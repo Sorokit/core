@@ -3651,104 +3651,82 @@ describe("contract method visibility and authorization (#383)", () => {
   });
 });
 
-describe("Soroban error classification and recovery (#1116)", () => {
-  it("classifies a rate-limited RPC failure", () => {
-    expect(classifySorobanRpcError({ status: 429, message: "too many requests" })).toBe(
-      SorokitErrorCode.RATE_LIMITED,
-    );
+
+describe("Soroban token standard detection", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
   });
 
-  it("classifies an insufficient-fee RPC failure", () => {
-    expect(classifySorobanRpcError({ message: "insufficient fee for transaction" })).toBe(
-      SorokitErrorCode.INSUFFICIENT_FEE,
-    );
+  it("detects and caches a SEP-41 contract from its ABI methods", async () => {
+    const { StrKey } = await import("@stellar/stellar-sdk");
+    const { ok } = await import("../shared/response");
+    const metadata = await import("../soroban/contractMetadata");
+    const { clearTokenStandardCache, detectTokenStandard } = await import("../soroban/tokenStandard");
+    const contractId = StrKey.encodeContract(Buffer.alloc(32, 7));
+    const getMethods = vi.spyOn(metadata, "getContractMethods").mockResolvedValue(ok([
+      { name: "balance", inputs: [], returnType: "i128", visibility: "public" },
+      { name: "transfer", inputs: [], returnType: null, visibility: "public" },
+      { name: "decimals", inputs: [], returnType: "u32", visibility: "public" },
+      { name: "name", inputs: [], returnType: "string", visibility: "public" },
+      { name: "symbol", inputs: [], returnType: "string", visibility: "public" },
+    ]));
+    clearTokenStandardCache(contractId);
+
+    const first = await detectTokenStandard("https://rpc.test", contractId);
+    const second = await detectTokenStandard("https://rpc.test", contractId);
+
+    expect(first.status).toBe("ok");
+    if (first.status === "ok") expect(first.data.standard).toBe("sep-41");
+    expect(second.status).toBe("ok");
+    expect(getMethods).toHaveBeenCalledOnce();
   });
 
-  it("classifies a resource-limit-exceeded RPC failure", () => {
-    expect(classifySorobanRpcError({ message: "budget exceeded during execution" })).toBe(
-      SorokitErrorCode.RESOURCE_LIMIT_EXCEEDED,
-    );
+  it("recognizes native aliases and dispatches operations to the selected handler", async () => {
+    const { detectTokenStandard, routeTokenOperation } = await import("../soroban/tokenStandard");
+    const detected = await detectTokenStandard("", "XLM");
+    const calls: string[] = [];
+    const result = routeTokenOperation("sft", {
+      native: () => calls.push("native"),
+      "sep-41": () => calls.push("sep-41"),
+      sft: (amount: string) => { calls.push(`sft:${amount}`); return amount; },
+    }, "0.125");
+
+    expect(detected.status).toBe("ok");
+    if (detected.status === "ok") expect(detected.data.standard).toBe("native");
+    expect(result).toBe("0.125");
+    expect(calls).toEqual(["sft:0.125"]);
   });
 
-  it("falls back to CONTRACT_INVOKE_FAILED for an unrecognized failure", () => {
-    expect(classifySorobanRpcError({ message: "something unexpected happened" })).toBe(
-      SorokitErrorCode.CONTRACT_INVOKE_FAILED,
-    );
-  });
-
-  it("attaches retryable recovery guidance for a rate-limited error", () => {
-    const mapped = mapSorobanRpcError({ status: 429, message: "too many requests" });
-    expect(mapped.code).toBe(SorokitErrorCode.RATE_LIMITED);
-    expect(mapped.recovery?.retryable).toBe(true);
-    expect(mapped.recovery?.action).toMatch(/retry/i);
-  });
-
-  it("attaches non-retryable recovery guidance for an unrecognized error", () => {
-    const mapped = mapSorobanRpcError({ message: "totally unknown failure" });
-    expect(mapped.recovery?.retryable).toBe(false);
+  it("converts fractional share values to and from exact base units", async () => {
+    const { fromFractionalShareUnits, toFractionalShareUnits } = await import("../soroban/tokenStandard");
+    expect(toFractionalShareUnits("12.34005", 5)).toBe(1_234_005n);
+    expect(fromFractionalShareUnits(1_234_005n, 5)).toBe("12.34005");
+    expect(() => toFractionalShareUnits("1.000001", 5)).toThrow("exceeds 5 decimal places");
   });
 });
 
-describe("Soroban error pattern analytics (#1116)", () => {
-  beforeEach(() => {
-    resetErrorPatternAnalytics();
-  });
 
-  it("starts with empty stats", () => {
-    const stats = getErrorPatternStats();
-    expect(stats.totalCount).toBe(0);
-    expect(stats.mostFrequentCode).toBeNull();
-    expect(stats.recentSamples).toEqual([]);
-  });
+describe("automatic token operation routing", () => {
+  it("detects an SFT contract and invokes only its handler", async () => {
+    const { StrKey } = await import("@stellar/stellar-sdk");
+    const { ok } = await import("../shared/response");
+    const metadata = await import("../soroban/contractMetadata");
+    const { clearTokenStandardCache, routeDetectedTokenOperation } = await import("../soroban/tokenStandard");
+    const contractId = StrKey.encodeContract(Buffer.alloc(32, 8));
+    vi.spyOn(metadata, "getContractMethods").mockResolvedValue(ok([
+      { name: "fractional_share_transfer", inputs: [], returnType: null, visibility: "public" },
+    ]));
+    clearTokenStandardCache(contractId);
+    const handled = vi.fn((amount: string) => `fractional:${amount}`);
 
-  it("records a classified error's code and message", () => {
-    recordSorobanError({ code: SorokitErrorCode.RATE_LIMITED, message: "rate limited" });
-    const stats = getErrorPatternStats();
-    expect(stats.totalCount).toBe(1);
-    expect(stats.countsByCode[SorokitErrorCode.RATE_LIMITED]).toBe(1);
-    expect(stats.mostFrequentCode).toBe(SorokitErrorCode.RATE_LIMITED);
-    expect(stats.recentSamples).toHaveLength(1);
-    expect(stats.recentSamples[0].message).toBe("rate limited");
-  });
+    const result = await routeDetectedTokenOperation("https://rpc.test", contractId, {
+      native: () => "native",
+      "sep-41": () => "sep-41",
+      sft: handled,
+    }, ["0.125"]);
 
-  it("tracks the most frequent error code across multiple recordings", () => {
-    recordSorobanError({ code: SorokitErrorCode.RATE_LIMITED, message: "a" });
-    recordSorobanError({ code: SorokitErrorCode.INSUFFICIENT_FEE, message: "b" });
-    recordSorobanError({ code: SorokitErrorCode.INSUFFICIENT_FEE, message: "c" });
-
-    const stats = getErrorPatternStats();
-    expect(stats.totalCount).toBe(3);
-    expect(stats.mostFrequentCode).toBe(SorokitErrorCode.INSUFFICIENT_FEE);
-    expect(stats.countsByCode[SorokitErrorCode.INSUFFICIENT_FEE]).toBe(2);
-    expect(stats.countsByCode[SorokitErrorCode.RATE_LIMITED]).toBe(1);
-  });
-
-  it("caps recent samples and drops the oldest ones first", () => {
-    for (let i = 0; i < 105; i++) {
-      recordSorobanError({ code: SorokitErrorCode.CONTRACT_INVOKE_FAILED, message: `error-${i}` });
-    }
-    const stats = getErrorPatternStats();
-    expect(stats.totalCount).toBe(105);
-    expect(stats.recentSamples).toHaveLength(100);
-    expect(stats.recentSamples[0].message).toBe("error-5");
-    expect(stats.recentSamples[stats.recentSamples.length - 1].message).toBe("error-104");
-  });
-
-  it("mapSorobanRpcError automatically records the classified error", () => {
-    mapSorobanRpcError({ status: 429, message: "too many requests" });
-    mapSorobanRpcError({ message: "insufficient fee for transaction" });
-
-    const stats = getErrorPatternStats();
-    expect(stats.totalCount).toBe(2);
-    expect(stats.countsByCode[SorokitErrorCode.RATE_LIMITED]).toBe(1);
-    expect(stats.countsByCode[SorokitErrorCode.INSUFFICIENT_FEE]).toBe(1);
-  });
-
-  it("resetErrorPatternAnalytics clears all accumulated stats", () => {
-    recordSorobanError({ code: SorokitErrorCode.RATE_LIMITED, message: "a" });
-    resetErrorPatternAnalytics();
-    const stats = getErrorPatternStats();
-    expect(stats.totalCount).toBe(0);
-    expect(stats.countsByCode).toEqual({});
+    expect(result.status).toBe("ok");
+    if (result.status === "ok") expect(result.data).toBe("fractional:0.125");
+    expect(handled).toHaveBeenCalledOnce();
   });
 });

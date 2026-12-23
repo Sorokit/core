@@ -30,6 +30,7 @@ export {
   fetchStellarToml,
   getAuthChallenge,
   getSep6TransactionStatus,
+  getSep24TransactionStatus,
   getKycFields,
   getKycStatus,
   initiateDeposit,
@@ -48,6 +49,7 @@ export {
   submitSignedChallenge,
   trackDirectPayment,
   trackTransaction,
+  trackSep24Transaction,
   validateSecretKey,
   validateSep10Token,
   verifyAuthToken,
@@ -71,6 +73,7 @@ export {
 export type {
   AnchorAsset,
   AnchorRequestOptions,
+  TrackSep24TransactionOptions,
   AuthToken,
   DerivedStellarKey,
   DirectPaymentAsset,
@@ -368,6 +371,19 @@ export type {
 export { evaluateBalanceAlerts } from "./account/balanceAlerts";
 export { createBalanceAlert } from "./account/createBalanceAlert";
 export type { BalanceAlertConfig } from "./account/createBalanceAlert";
+export {
+  BalanceNotificationMonitor,
+  createBalanceNotificationMonitor,
+  getBalanceChanges,
+} from "./account/balanceNotifications";
+export type {
+  BalanceChangeNotification,
+  BalanceThresholdNotification,
+  BalanceThresholdRule,
+  BalanceChangeListener,
+  BalanceThresholdListener,
+  BalanceNotificationMonitorOptions,
+} from "./account/balanceNotifications";
 export { getAccountsBatch } from "./account/getAccountsBatch";
 export type {
   AccountBatchEntry,
@@ -625,6 +641,17 @@ export {
   FEE_HISTORY_MAX_ENTRIES,
   DEFAULT_PRIORITY_MULTIPLIERS,
 } from "./transaction/estimateFee";
+export {
+  FeeSurgeDetector,
+  createFeeSurgeDetector,
+} from "./transaction/feeSurgeDetection";
+export type {
+  FeeSample,
+  FeeSurgeEvent,
+  FeeStatistics,
+  FeeSurgeDetectorOptions,
+  FeeSurgeListener,
+} from "./transaction/feeSurgeDetection";
 export {
   findSwapPath,
   buildPathPaymentTransaction,
@@ -990,6 +1017,20 @@ export {
   serializeCustomType,
 } from "./soroban/contractEncoding";
 export { validateContractData } from "./soroban";
+export {
+  detectTokenStandard,
+  clearTokenStandardCache,
+  routeTokenOperation,
+  routeDetectedTokenOperation,
+  toFractionalShareUnits,
+  fromFractionalShareUnits,
+} from "./soroban/tokenStandard";
+export type {
+  TokenStandard,
+  TokenStandardInfo,
+  TokenStandardDetectionOptions,
+  TokenStandardHandlers,
+} from "./soroban/tokenStandard";
 export { createInvocationLogger } from "./soroban/invocationLogger";
 export type { InvocationLogger, InvocationLoggerOptions, InvocationLogEntry, InvocationStatus } from "./soroban/invocationLogger";
 export {
@@ -2217,10 +2258,10 @@ export type { LazyModule, LazyModuleName } from "./lazy";
 // â”€â”€â”€ On-chain governance (#686, #785, #788) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // The unrelated #456 stub module (src/governance/, permanent no-op
 // placeholders that never implemented anything real) previously also
-// exported a `getVotingPower`, forcing this one to be aliased as
-// the prior aliased governance voting-power export. #788 removed that stub module and
+// exported a `getVotingPower`, forcing this implementation to use a
+// temporary alternate export name. #788 removed that stub module and
 // consolidated governance into this one, real implementation, so the
-// alias is no longer needed: this is exported unaliased, matching
+// alternate name is no longer needed: this is exported unaliased, matching
 // "sorokit-core/integration" and client.integration.
 export {
   configureGovernance,
