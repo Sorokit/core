@@ -50,35 +50,52 @@ async function* readSSE(
   let cursor = config.cursor ?? null;
   let emitted = false;
 
+  const parseEvents = function* (events: string[]): Generator<SorokitResult<TransactionPage>> {
+    for (const event of events) {
+      const data = event
+        .split(/\r\n|\r|\n/)
+        .filter((line) => line.startsWith("data:"))
+        .map((line) => line.slice(5).replace(/^ /, ""))
+        .join("\n");
+      if (!data || data === "[DONE]") continue;
+      let record: Record<string, unknown>;
+      try {
+        const parsed: unknown = JSON.parse(data);
+        if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+          throw new Error("SSE transaction payload must be a JSON object");
+        }
+        record = parsed as Record<string, unknown>;
+      } catch (cause) {
+        yield err(SorokitErrorCode.TX_FETCH_FAILED, `Invalid Horizon SSE event: ${toMessage(cause)}`, cause);
+        continue;
+      }
+      const transaction = mapTransaction(record);
+      const nextCursor = typeof record.paging_token === "string" ? record.paging_token : cursor;
+      cursor = nextCursor ?? null;
+      emitted = true;
+      yield ok({ transactions: applyTransactionFilters([transaction], config), nextCursor: cursor });
+    }
+  };
+
+  const takeCompleteEvents = (): string[] => {
+    const events = buffer.split(/(?:\r\n|\r|\n){2}/);
+    buffer = events.pop() ?? "";
+    return events;
+  };
+
   try {
     while (!signal?.aborted) {
       const chunk = await reader.read();
       if (chunk.done) break;
       buffer += decoder.decode(chunk.value, { stream: true });
-      const events = buffer.split(/\r?\n\r?\n/);
-      buffer = events.pop() ?? "";
-      for (const event of events) {
-        const data = event
-          .split(/\r?\n/)
-          .filter((line) => line.startsWith("data:"))
-          .map((line) => line.slice(5).trim())
-          .join("\n");
-        if (!data || data === "[DONE]") continue;
-        let record: Record<string, unknown>;
-        try {
-          record = JSON.parse(data) as Record<string, unknown>;
-        } catch (cause) {
-          yield err(SorokitErrorCode.TX_FETCH_FAILED, `Invalid Horizon SSE event: ${toMessage(cause)}`, cause);
-          continue;
-        }
-        const transaction = mapTransaction(record);
-        const nextCursor = typeof record.paging_token === "string" ? record.paging_token : cursor;
-        cursor = nextCursor ?? null;
-        emitted = true;
-        yield ok({
-          transactions: applyTransactionFilters([transaction], config),
-          nextCursor: cursor,
-        });
+      yield* parseEvents(takeCompleteEvents());
+    }
+    if (!signal?.aborted) {
+      buffer += decoder.decode();
+      yield* parseEvents(takeCompleteEvents());
+      if (buffer.trim()) {
+        yield* parseEvents([buffer]);
+        buffer = "";
       }
     }
   } finally {

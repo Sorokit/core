@@ -313,12 +313,15 @@ export type { WalletConnectionState, WalletConnectionEvent, WalletConnectionStat
 export {
   MemoryCursorStore,
   LocalStorageCursorStore,
+  MemoryEventDeduplicationStorageAdapter,
+  LocalStorageEventDeduplicationStorageAdapter,
   PersistentEventDeduplicationStore,
   createCursorStore,
 } from "./streaming/cursorStore";
 export type {
   CursorStore,
   EventDeduplicationStore,
+  EventDeduplicationStorageAdapter,
 } from "./streaming/cursorStore";
 export type {
   CheckNetworkHealthOptions,
@@ -995,6 +998,12 @@ export {
   mapSorobanRpcErrorAlias,
 } from "./soroban/rpcErrorMapper";
 export type { SorobanRpcErrorPayload } from "./soroban/rpcErrorMapper";
+export {
+  recordSorobanError,
+  getErrorPatternStats,
+  resetErrorPatternAnalytics,
+} from "./soroban/errorPatternAnalytics";
+export type { ErrorPatternSample, ErrorPatternStats } from "./soroban/errorPatternAnalytics";
 export type {
   ContractDataType,
   ContractDataValidationIssue,
@@ -2196,7 +2205,7 @@ export type { LazyModule, LazyModuleName } from "./lazy";
 // The unrelated #456 stub module (src/governance/, permanent no-op
 // placeholders that never implemented anything real) previously also
 // exported a `getVotingPower`, forcing this one to be aliased as
-// `getGovernanceVotingPower`. #788 removed that stub module and
+// the prior aliased governance voting-power export. #788 removed that stub module and
 // consolidated governance into this one, real implementation, so the
 // alias is no longer needed: this is exported unaliased, matching
 // "sorokit-core/integration" and client.integration.
@@ -2385,6 +2394,26 @@ export type {
   TransactionSummary,
 } from "./utilities/transactionComparator";
 
+// ─── Tax lot & cost basis tracking (#1124) ──────────────────────────────────
+export {
+  adjustCostBasis,
+  createTaxLotTracker,
+  exportTaxReport,
+  getTaxReportSummary,
+  recordPurchase,
+  sellLots,
+} from "./utilities/taxLots";
+export type {
+  CostBasisMethod,
+  ConsumedLot,
+  RecordPurchaseInput,
+  SaleResult,
+  SellLotsInput,
+  TaxLot,
+  TaxLotTracker,
+  TaxReportSummary,
+} from "./utilities/taxLots";
+
 export type {
   FundingNetwork,
   ProviderFundOutcome,
@@ -2512,112 +2541,32 @@ export type {
   TrackedInsurancePosition,
 } from "./utilities/portfolioInsurance";
 
-// ─── Staking Pool Integration (#1149) ────────────────────────────────────────
+// ─── Automated Investment Strategies (#1162, #1163, #1165, #1168) ─────────
 export {
-  DEFAULT_ANNUAL_SECONDS,
-  DEFAULT_STAKING_COMPOUNDING_PERIODS,
-  StakingPoolManager,
-  createStakingPoolManager,
-  calculateStakingApr,
-  calculateStakingApy,
-  calculateAccruedStakingRewards,
-  buildStakeTransactionPlan,
-  buildUnstakeTransactionPlan,
-  buildClaimRewardsTransactionPlan,
-} from "./utilities/staking";
-export type {
-  StakingPoolRates,
-  StakingContractClient,
-  StakePosition,
-  StakingRewardRecord,
-  StakingApyMetrics,
-  StakingPerformanceSummary,
-  StakingOperationDescriptor,
-  StakingTransactionPlan,
-  StakeInput,
-  UnstakeInput,
-  ClaimStakingRewardsInput,
-  StakeOperationResult,
-  UnstakeOperationResult,
-  ClaimRewardsResult,
-  StakingHistoryFilter,
-  StakingPoolManagerConfig,
-} from "./utilities/staking";
-
-// ─── Yield Farming Helpers (#1150) ───────────────────────────────────────────
+  DcaStrategy,
+  createDcaStrategy,
+  calculateDcaCostBasis,
+  compareDcaToLumpSum,
+} from "./utilities/dca";
+export type { DcaPurchase, DcaStrategyConfig, DcaPerformance } from "./utilities/dca";
 export {
-  DEFAULT_FARM_COMPOUNDING_PERIODS,
-  DEFAULT_ESTIMATED_STEP_GAS_XLM,
-  YieldFarmTracker,
-  createYieldFarmTracker,
-  calculateYieldFarmApy,
-  calculateYieldReturns,
-  fetchPoolApyData,
-  buildEnterFarmSequence,
-  buildCompoundFarmSequence,
-  buildExitFarmSequence,
-} from "./utilities/yieldFarming";
-export type {
-  FarmAsset,
-  YieldFarmPool,
-  YieldFarmDataProvider,
-  FarmOperationKind,
-  YieldFarmStep,
-  YieldFarmSequence,
-  YieldApyBreakdown,
-  YieldReturnsEstimate,
-  FarmingPosition,
-  FarmingPositionFilter,
-  EnterFarmParams,
-  CompoundFarmParams,
-  ExitFarmParams,
-  EstimateYieldReturnsParams,
-} from "./utilities/yieldFarming";
-
-// ─── Flash Loan Pattern Support (#1152) ──────────────────────────────────────
+  ProfitTakingStrategy,
+  createProfitTakingStrategy,
+  calculateRealizedGain,
+} from "./utilities/profitTaking";
+export type { ProfitTarget, ProfitTakingExecution, ProfitTakingExecutor, ProfitTakingConfig } from "./utilities/profitTaking";
 export {
-  DEFAULT_FLASH_LOAN_FEE_BPS,
-  FlashLoanStateTracker,
-  createFlashLoanTracker,
-  calculateFlashLoanFee,
-  validateFlashLoanRepayment,
-  buildFlashLoanSequence,
-  executeFlashLoan,
-} from "./utilities/flashLoans";
-export type {
-  FlashLoanStatus,
-  FlashLoanAsset,
-  FlashLoanFeeBreakdown,
-  FlashLoanActionOperation,
-  FlashLoanOperation,
-  FlashLoanSequence,
-  FlashLoanBuildParams,
-  FlashLoanStateTransition,
-  FlashLoanStateRecord,
-  FlashLoanStats,
-  FlashLoanExecutionCallbacks,
-  FlashLoanExecutionResult,
-} from "./utilities/flashLoans";
-
-// ─── Arbitrage Detection and Execution (#1153) ───────────────────────────────
+  TrailingStopStrategy,
+  createTrailingStopStrategy,
+  calculateTrailingStop,
+} from "./utilities/trailingStop";
+export type { TrailingStopPosition, TrailingStopExecution, TrailingStopExecutor, TrailingStopConfig } from "./utilities/trailingStop";
 export {
-  DEFAULT_ARBITRAGE_SLIPPAGE_BPS,
-  evaluateArbitrageLeg,
-  calculateArbitrageProfit,
-  detectArbitrageTriangles,
-  findBestArbitrageRoute,
-  buildAtomicArbitrageTransaction,
-  executeAtomicArbitrage,
-} from "./utilities/arbitrage";
-export type {
-  ArbitragePoolQuote,
-  ArbitrageLeg,
-  ArbitrageTriangle,
-  ArbitrageProfitEstimate,
-  ArbitrageOpportunity,
-  ArbitrageDetectOptions,
-  ArbitrageSwapOperation,
-  ArbitrageExecutionPlan,
-  ArbitrageExecutionOptions,
-  ArbitrageExecutionResult,
-} from "./utilities/arbitrage";
+  scoreSentiment,
+  classifySentiment,
+  analyzeSentiment,
+  calculateCompositeSentiment,
+  fetchAndAnalyzeSentiment,
+  calculateSentimentPriceCorrelation,
+} from "./utilities/sentimentAnalysis";
+export type { SentimentLabel, SentimentSample, SentimentSource, SentimentSummary, PriceSentimentPoint } from "./utilities/sentimentAnalysis";

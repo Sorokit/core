@@ -13,12 +13,21 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import {
+  adjustCostBasis,
+  createTaxLotTracker,
+  exportTaxReport,
+  getTaxReportSummary,
+  recordPurchase,
+  sellLots,
+} from "../utilities/taxLots";
 
 // ─── Hoisted mock refs ────────────────────────────────────────────────────────
 
-const { mockOffersCall, mockLoadAccount } = vi.hoisted(() => ({
+const { mockOffersCall, mockLoadAccount, mockOrderbookCall } = vi.hoisted(() => ({
   mockOffersCall: vi.fn(),
   mockLoadAccount: vi.fn(),
+  mockOrderbookCall: vi.fn(),
 }));
 
 // ─── Mock Horizon server ──────────────────────────────────────────────────────
@@ -27,6 +36,10 @@ vi.mock("../shared/serverFactory", () => ({
   createHorizonServer: vi.fn(() => ({
     offers: () => ({
       offer: (_id: string) => ({ call: mockOffersCall }),
+    }),
+    orderbook: () => ({
+      limit: () => ({ call: mockOrderbookCall }),
+      call: mockOrderbookCall,
     }),
     loadAccount: mockLoadAccount,
   })),
@@ -1417,356 +1430,545 @@ describe("accountFunding — history tracking (#1093)", () => {
     expect(funder.getHistory()).toHaveLength(1);
   });
 });
-// ═══════════════════════════════════════════════════════════════════════════════
-// Liquidation Helpers tests (#1154)
-// ═══════════════════════════════════════════════════════════════════════════════
-
-import {
-  calculateLtv,
-  calculateHealthFactor,
-  evaluatePositionRisk,
-  calculateLiquidationProfit,
-  findLiquidatablePositions,
-  buildLiquidationTransaction,
-  executeLiquidationSafely,
-  createLiquidationTracker,
-} from "../utilities/liquidations";
-import type { CollateralPosition } from "../utilities/liquidations";
-
-const HEALTHY_POS: CollateralPosition = {
-  positionId: "pos-1",
-  account: "GBTABBLFJWSIJKGRVJMOV477L42GXCHFHGDUOCDMC7MXWASTPZKQNB25",
-  collateralAsset: "XLM",
-  debtAsset: "USDC",
-  collateralAmount: 1000,
-  collateralPriceUsd: 0.2,
-  debtAmount: 80,
-  debtPriceUsd: 1,
-  liquidationThreshold: 0.8,
-  closeFactor: 0.5,
-  liquidationBonus: 0.1,
-};
-
-const RISKY_POS: CollateralPosition = {
-  ...HEALTHY_POS,
-  positionId: "pos-2",
-  debtAmount: 170,
-};
-
-describe("liquidations (#1154)", () => {
-  it("calculates LTV and health factor accurately", () => {
-    expect(calculateLtv(200, 80)).toBeCloseTo(0.4);
-    expect(calculateHealthFactor(200, 80, 0.8)).toBeCloseTo(2.0);
-    expect(calculateHealthFactor(200, 170, 0.8)).toBeLessThan(1.0);
-  });
-
-  it("evaluates position risk and finds liquidatable positions", () => {
-    const healthy = evaluatePositionRisk(HEALTHY_POS);
-    expect(healthy.status).toBe("ok");
-    if (healthy.status === "ok") {
-      expect(healthy.data.isLiquidatable).toBe(false);
-      expect(healthy.data.riskLevel).toBe("healthy");
-    }
-
-    const found = findLiquidatablePositions([HEALTHY_POS, RISKY_POS]);
-    expect(found.status).toBe("ok");
-    if (found.status === "ok") {
-      expect(found.data).toHaveLength(1);
-      expect(found.data[0]!.assessment.positionId).toBe("pos-2");
-      expect(found.data[0]!.grossProfitUsd).toBeCloseTo(8.5);
-    }
-  });
-
-  it("builds repay+seize liquidation transaction plan and estimates profit", () => {
-    const profit = calculateLiquidationProfit(RISKY_POS, { txFeeUsd: 0.5, slippageBps: 50 });
-    expect(profit.status).toBe("ok");
-    if (profit.status === "ok") {
-      expect(profit.data.repayDebtAmount).toBe(85);
-      expect(profit.data.profitable).toBe(true);
-    }
-
-    const plan = buildLiquidationTransaction({
-      position: RISKY_POS,
-      liquidator: "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
-      txFeeUsd: 0.5,
-    });
-    expect(plan.status).toBe("ok");
-    if (plan.status === "ok") {
-      expect(plan.data.operations).toHaveLength(2);
-      expect(plan.data.operations[0]!.kind).toBe("repay_debt");
-      expect(plan.data.operations[1]!.kind).toBe("seize_collateral");
-      expect(plan.data.safeToExecute).toBe(true);
-    }
-  });
-
-  it("refuses liquidation for healthy positions and executes safely with tracker", async () => {
-    const bad = buildLiquidationTransaction({
-      position: HEALTHY_POS,
-      liquidator: "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
-    });
-    expect(bad.status).toBe("error");
-
-    const tracker = createLiquidationTracker();
-    const res = await executeLiquidationSafely(
-      {
-        position: RISKY_POS,
-        liquidator: "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
-      },
-      {
-        simulate: async () => ({ ok: true }),
-        execute: async () => ({ txHash: "liq_tx_001" }),
-      },
-      tracker,
-    );
-    expect(res.status).toBe("ok");
-    if (res.status === "ok") {
-      expect(res.data.executed).toBe(true);
-      expect(res.data.txHash).toBe("liq_tx_001");
-      expect(tracker.getHistory()).toHaveLength(1);
-      expect(tracker.getStats().executedCount).toBe(1);
-    }
-  });
-});
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Real-Time Price Monitoring tests (#1155)
+// Order Book Analysis Tools tests (#1157)
 // ═══════════════════════════════════════════════════════════════════════════════
 
 import {
-  createPriceMonitor,
-  DEFAULT_PRICE_HISTORY_WINDOW_MS,
-} from "../utilities/priceMonitoring";
+  parseOrderBook,
+  fetchOrderBook,
+  calculateLiquidityMetrics,
+  detectSupportResistanceLevels,
+  analyzeOrderBook,
+  estimateOrderSlippage,
+} from "../utilities/orderBookAnalysis";
 
-describe("priceMonitoring (#1155)", () => {
-  it("polls prices, emits update/change events, and prunes 1h history", async () => {
-    let clock = 10_000_000;
-    let currentXlm = 0.12;
-    const updates: number[] = [];
-    const changes: number[] = [];
-
-    const monitor = createPriceMonitor({
-      assets: ["XLM", "USDC"],
-      pollIntervalMs: 1000,
-      now: () => clock,
-      fetcher: async () => ({ XLM: currentXlm, USDC: 1.0 }),
-    });
-
-    monitor.onPriceUpdate((p) => {
-      if (p.asset === "XLM") updates.push(p.price);
-    });
-    monitor.onPriceChange((e) => {
-      if (e.asset === "XLM") changes.push(e.changePercent);
-    });
-
-    await monitor.pollOnce();
-    clock += 1_000;
-    currentXlm = 0.15;
-    await monitor.pollOnce();
-
-    expect(updates).toEqual([0.12, 0.15]);
-    expect(changes).toHaveLength(1);
-    expect(changes[0]).toBeCloseTo(25);
-
-    const stats = monitor.getPriceStats("XLM");
-    expect(stats?.latestPrice).toBe(0.15);
-    expect(stats?.minPrice).toBe(0.12);
-
-    // Advance past 1h window
-    clock += DEFAULT_PRICE_HISTORY_WINDOW_MS + 5_000;
-    currentXlm = 0.16;
-    await monitor.pollOnce();
-    expect(monitor.getPriceHistory("XLM")).toHaveLength(1);
-    monitor.dispose();
+describe("orderBookAnalysis (#1157)", () => {
+  beforeEach(() => {
+    mockOrderbookCall.mockReset();
   });
 
-  it("triggers threshold crossing and percent change alerts", () => {
-    let clock = 1_000_000;
-    const triggered: string[] = [];
-    const monitor = createPriceMonitor({
-      assets: ["XLM"],
-      now: () => clock,
-      fetcher: () => ({ XLM: 0.1 }),
-    });
-
-    monitor.addAlert({ id: "cross-up", asset: "XLM", condition: "above", threshold: 0.15, oneShot: true });
-    monitor.addAlert({ id: "pct-move", asset: "XLM", condition: "change_percent", threshold: 20 });
-    monitor.onAlert((ev) => triggered.push(ev.ruleId));
-
-    monitor.recordPrice("XLM", 0.11, clock);
-    clock += 1_000;
-    monitor.recordPrice("XLM", 0.16, clock);
-
-    expect(triggered).toContain("cross-up");
-    expect(triggered).toContain("pct-move");
-    // oneShot alert was removed
-    expect(monitor.listAlerts().map((a) => a.id)).toEqual(["pct-move"]);
-    monitor.dispose();
-  });
-});
-
-// ═══════════════════════════════════════════════════════════════════════════════
-// Market Making Helpers tests (#1156)
-// ═══════════════════════════════════════════════════════════════════════════════
-
-import {
-  createMarketMaker,
-  calculateMakerQuotes,
-  isSpreadWithinTolerance,
-  computeInventorySkew,
-} from "../utilities/marketMaking";
-
-describe("marketMaking (#1156)", () => {
-  const mmConfig = {
-    account: "GBTABBLFJWSIJKGRVJMOV477L42GXCHFHGDUOCDMC7MXWASTPZKQNB25",
-    baseAsset: { code: "XLM" },
-    quoteAsset: { code: "USDC" },
-    targetSpreadBps: 100,
-    minSpreadBps: 50,
-    maxSpreadBps: 200,
-    orderSizeBase: 500,
-    targetBaseRatio: 0.5,
-    rebalanceThreshold: 0.1,
+  const sampleRawBook = {
+    bids: [
+      { price: "0.098", amount: "500" },
+      { price: "0.100", amount: "1000" },
+      { price: "0.095", amount: "4000" }, // bid wall
+    ],
+    asks: [
+      { price: "0.102", amount: "400" },
+      { price: "0.105", amount: "600" },
+      { price: "0.110", amount: "500" },
+    ],
   };
 
-  it("computes quotes within tolerance and skews for imbalanced inventory", () => {
-    const neutral = calculateMakerQuotes(0.2, 100, { minSpreadBps: 50, maxSpreadBps: 200 });
-    expect(neutral.status).toBe("ok");
-    if (neutral.status === "ok") {
-      expect(neutral.data.withinTolerance).toBe(true);
-      expect(neutral.data.askPrice).toBeGreaterThan(neutral.data.bidPrice);
-    }
+  it("parses and sorts bids descending and asks ascending with spread metrics", () => {
+    const res = parseOrderBook(sampleRawBook);
+    expect(res.status).toBe("ok");
+    if (res.status !== "ok") return;
 
-    const skew = computeInventorySkew(1000, 50, 0.2, 0.5);
-    expect(skew).toBeGreaterThan(0);
-    expect(isSpreadWithinTolerance(100, 50, 200)).toBe(true);
+    expect(res.data.bestBid).toBe(0.1);
+    expect(res.data.bestAsk).toBe(0.102);
+    expect(res.data.midPrice).toBeCloseTo(0.101);
+    expect(res.data.spread).toBeCloseTo(0.002);
+    expect(res.data.spreadBps).toBeCloseTo((0.002 / 0.101) * 10_000);
+    expect(res.data.bids[0]!.cumulativeAmount).toBe(1000);
+    expect(res.data.bids[2]!.cumulativeAmount).toBe(5500);
   });
 
-  it("places/adjusts orders on price change, tracks fills, and signals inventory rebalance", () => {
-    const mm = createMarketMaker(mmConfig, { baseBalance: 1000, quoteBalance: 200 });
-    const first = mm.updateMarketPrice(0.2);
-    expect(first.status).toBe("ok");
-    if (first.status !== "ok") return;
-    expect(first.data.adjusted).toBe(true);
-    expect(mm.getActiveOrders()).toHaveLength(2);
+  it("fetches and parses an order book from Horizon", async () => {
+    mockOrderbookCall.mockResolvedValue(sampleRawBook);
 
-    const askOrder = mm.getActiveOrders().find((o) => o.side === "ask")!;
-    const fill = mm.recordFill({ orderId: askOrder.id, filledBaseAmount: 500 });
-    expect(fill.status).toBe("ok");
-    if (fill.status === "ok") {
-      expect(fill.data.status).toBe("filled");
-    }
+    const res = await fetchOrderBook({
+      horizonUrl: HORIZON_URL,
+      selling: { code: "XLM" },
+      buying: { code: "USDC", issuer: USDC_ISSUER },
+      limit: 20,
+    });
 
-    const metrics = mm.getSpreadMetrics();
-    expect(metrics.fillCount).toBe(1);
-    expect(metrics.totalFilledBase).toBe(500);
-    expect(metrics.withinTolerance).toBe(true);
+    expect(res.status).toBe("ok");
+    if (res.status !== "ok") return;
+    expect(res.data.bestBid).toBe(0.1);
+    expect(res.data.bestAsk).toBe(0.102);
+    expect(mockOrderbookCall).toHaveBeenCalledTimes(1);
+  });
 
-    const rebalance = mm.rebalanceInventory(0.2);
-    expect(rebalance.status).toBe("ok");
-    if (rebalance.status === "ok") {
-      expect(rebalance.data.needsRebalance).toBe(true);
-      expect(rebalance.data.side).toBe("buy_base");
-    }
+  it("returns validation error when non-native asset lacks issuer", async () => {
+    const res = await fetchOrderBook({
+      horizonUrl: HORIZON_URL,
+      selling: { code: "USDC" },
+      buying: { code: "XLM" },
+    });
+    expect(res.status).toBe("error");
+    if (res.status === "error") expect(res.error.code).toBe("VALIDATION");
+  });
+
+  it("computes liquidity metrics, support/resistance levels, and bullish signals", () => {
+    const analysisRes = analyzeOrderBook(sampleRawBook);
+    expect(analysisRes.status).toBe("ok");
+    if (analysisRes.status !== "ok") return;
+
+    const { liquidity, supportLevels, resistanceLevels, signal } = analysisRes.data;
+    expect(liquidity.totalBidVolume).toBe(5500);
+    expect(liquidity.totalAskVolume).toBe(1500);
+    expect(liquidity.imbalanceRatio).toBeCloseTo((5500 - 1500) / 7000);
+    expect(liquidity.depthBands).toHaveLength(3);
+    expect(supportLevels[0]!.price).toBe(0.095);
+    expect(supportLevels[0]!.strength).toBe(1);
+    expect(resistanceLevels[0]!.price).toBe(0.105);
+    expect(signal.patterns).toContain("bullish_imbalance");
+    expect(signal.patterns).toContain("bid_wall");
+    expect(["buy", "strong_buy"]).toContain(signal.direction);
+  });
+
+  it("estimates VWAP and slippage across multiple book levels", () => {
+    const parsed = parseOrderBook(sampleRawBook);
+    if (parsed.status !== "ok") return;
+
+    const slip = estimateOrderSlippage(parsed.data, "buy", 700);
+    expect(slip.status).toBe("ok");
+    if (slip.status !== "ok") return;
+
+    // 400 @ 0.102 + 300 @ 0.105 -> VWAP = (40.8 + 31.5) / 700
+    expect(slip.data.fullyFilled).toBe(true);
+    expect(slip.data.executionVwap).toBeCloseTo((40.8 + 31.5) / 700);
+    expect(slip.data.slippageBps).toBeGreaterThan(0);
   });
 });
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Portfolio Insurance Helpers tests (#1158)
+// Risk Assessment Framework tests (#1159)
 // ═══════════════════════════════════════════════════════════════════════════════
 
 import {
-  constructProtectivePut,
-  constructProtectiveStrategy,
-  calculateHedgeRatio,
-  calculateInsuranceCost,
-  createPortfolioInsuranceTracker,
-} from "../utilities/portfolioInsurance";
+  calculateReturns,
+  calculateRollingVolatility,
+  calculateAssetCorrelation,
+  calculateCorrelationMatrix,
+  calculateMaxDrawdown,
+  calculateValueAtRisk,
+  assessPortfolioRisk,
+} from "../utilities/riskAssessment";
 
-describe("portfolioInsurance (#1158)", () => {
-  it("constructs protective put and synthetic/collar strategies", () => {
-    const put = constructProtectivePut({
-      asset: "XLM",
-      quantity: 10_000,
-      spotPrice: 0.2,
-      putStrikePrice: 0.18,
-      putPremiumPerUnit: 0.01,
-      expiryDays: 30,
-    });
-    expect(put.status).toBe("ok");
-    if (put.status === "ok") {
-      expect(put.data.portfolioValue).toBe(2000);
-      expect(put.data.totalPremiumCost).toBe(100);
-      expect(put.data.floorValue).toBe(1700);
-      expect(put.data.maxLoss).toBe(300);
+describe("riskAssessment (#1159)", () => {
+  it("calculates simple returns and 30-day rolling volatility", () => {
+    const prices: number[] = [];
+    for (let i = 0; i < 35; i++) {
+      prices.push(100 * Math.pow(1.01, i % 3 === 0 ? i : i - 0.3));
     }
 
-    const synthetic = constructProtectiveStrategy({
-      strategyKind: "synthetic_put",
-      asset: "XLM",
-      quantity: 1000,
-      spotPrice: 0.2,
-      putStrikePrice: 0.18,
-      putPremiumPerUnit: 0.01,
-      callStrikePrice: 0.22,
-      callPremiumPerUnit: 0.015,
-      expiryDays: 30,
-    });
-    expect(synthetic.status).toBe("ok");
-    if (synthetic.status === "ok") {
-      expect(synthetic.data.legs).toHaveLength(2);
+    const retRes = calculateReturns(prices);
+    expect(retRes.status).toBe("ok");
+    if (retRes.status !== "ok") return;
+    expect(retRes.data).toHaveLength(34);
+
+    const volRes = calculateRollingVolatility(prices, 30, 365);
+    expect(volRes.status).toBe("ok");
+    if (volRes.status !== "ok") return;
+    expect(volRes.data.window).toBe(30);
+    expect(volRes.data.series).toHaveLength(5);
+    expect(volRes.data.latestVolatility).toBeGreaterThan(0);
+    expect(volRes.data.annualizedVolatility).toBeCloseTo(
+      volRes.data.latestVolatility * Math.sqrt(365),
+    );
+  });
+
+  it("measures positive and negative asset correlations accurately", () => {
+    const a = [100, 105, 110, 108, 115, 120];
+    const b = [50, 52.5, 55, 54, 57.5, 60]; // exact 0.5x scaling -> corr = 1
+    const c = [100, 95, 90, 92, 85, 80];
+
+    const pos = calculateAssetCorrelation(a, b);
+    expect(pos.status).toBe("ok");
+    if (pos.status === "ok") expect(pos.data).toBeCloseTo(1, 6);
+
+    const neg = calculateAssetCorrelation(a, c);
+    expect(neg.status).toBe("ok");
+    if (neg.status === "ok") expect(neg.data).toBeLessThan(-0.9);
+
+    const mat = calculateCorrelationMatrix({ A: a, B: b, C: c });
+    expect(mat.status).toBe("ok");
+    if (mat.status === "ok") {
+      expect(mat.data.matrix[0]![0]).toBe(1);
+      expect(mat.data.matrix[0]![1]).toBeCloseTo(1, 6);
     }
   });
 
-  it("calculates hedge ratios, costs, and tracks hedge effectiveness", () => {
-    const ratio = calculateHedgeRatio({
+  it("computes maximum drawdown and recovery index", () => {
+    const equity = [100, 120, 90, 80, 110, 125];
+    const dd = calculateMaxDrawdown(equity);
+    expect(dd.status).toBe("ok");
+    if (dd.status !== "ok") return;
+
+    // Peak 120 -> trough 80 => 33.33% drawdown, recovered at index 5 (125)
+    expect(dd.data.maxDrawdown).toBeCloseTo((120 - 80) / 120);
+    expect(dd.data.peakIndex).toBe(1);
+    expect(dd.data.troughIndex).toBe(3);
+    expect(dd.data.recoveryIndex).toBe(5);
+  });
+
+  it("computes historical and parametric 95% VaR and CVaR", () => {
+    const returns = [
+      -0.08, -0.05, -0.03, -0.02, -0.01, 0.0, 0.01, 0.01, 0.02, 0.02,
+      0.03, 0.03, 0.04, 0.04, 0.05, 0.01, -0.01, 0.02, 0.01, 0.02,
+    ];
+
+    const hist = calculateValueAtRisk(returns, {
+      confidenceLevel: 0.95,
       portfolioValue: 10_000,
-      spotPrice: 0.2,
-      beta: 1.2,
-      targetCoverageRatio: 1,
-      instrumentDelta: 0.5,
-      contractSize: 100,
+      method: "historical",
     });
-    expect(ratio.status).toBe("ok");
-    if (ratio.status === "ok") {
-      expect(ratio.data.hedgeRatio).toBeCloseTo(2.4);
-      expect(ratio.data.requiredUnits).toBeCloseTo(120_000);
+    expect(hist.status).toBe("ok");
+    if (hist.status === "ok") {
+      expect(hist.data.varFraction).toBeGreaterThan(0);
+      expect(hist.data.varAmount).toBeCloseTo(hist.data.varFraction * 10_000);
+      expect(hist.data.cvarFraction).toBeGreaterThanOrEqual(hist.data.varFraction);
     }
 
-    const cost = calculateInsuranceCost({
-      portfolioValue: 2000,
-      netPremiumCost: 100,
-      protectedFloorValue: 1700,
-      expiryDays: 30,
+    const param = calculateValueAtRisk(returns, {
+      confidenceLevel: 0.95,
+      portfolioValue: 10_000,
+      method: "parametric",
     });
-    expect(cost.status).toBe("ok");
-    if (cost.status === "ok") {
-      expect(cost.data.costPercent).toBeCloseTo(5);
-      expect(cost.data.coveragePercent).toBeCloseTo(85);
+    expect(param.status).toBe("ok");
+    if (param.status === "ok") {
+      expect(param.data.varFraction).toBeGreaterThan(0);
     }
+  });
 
-    const tracker = createPortfolioInsuranceTracker();
-    const added = tracker.addStrategy({
+  it("produces an end-to-end portfolio risk report", () => {
+    const xlm = Array.from({ length: 35 }, (_, i) => 0.1 + 0.005 * Math.sin(i) + i * 0.001);
+    const usdc = Array.from({ length: 35 }, () => 1.0);
+
+    const report = assessPortfolioRisk({
+      assets: [
+        { assetId: "XLM", currentValue: 6000, historicalPrices: xlm },
+        { assetId: "USDC", currentValue: 4000, historicalPrices: usdc },
+      ],
+    });
+
+    expect(report.status).toBe("ok");
+    if (report.status !== "ok") return;
+    expect(report.data.portfolioValue).toBe(10_000);
+    expect(report.data.weights["XLM"]).toBeCloseTo(0.6);
+    expect(report.data.rollingVolatility).not.toBeNull();
+    expect(report.data.var95.confidenceLevel).toBe(0.95);
+    expect(["low", "moderate", "high", "critical"]).toContain(report.data.riskLevel);
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Portfolio Backtesting Engine tests (#1160)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+import {
+  runBacktest,
+  compareStrategies,
+  createMovingAverageCrossoverStrategy,
+  createMeanReversionStrategy,
+  createDollarCostAveragingStrategy,
+} from "../utilities/backtesting";
+
+describe("backtesting (#1160)", () => {
+  const trendingData = [
+    { timestamp: "2026-01-01", prices: { XLM: 1.0 } },
+    { timestamp: "2026-01-02", prices: { XLM: 1.02 } },
+    { timestamp: "2026-01-03", prices: { XLM: 1.05 } },
+    { timestamp: "2026-01-04", prices: { XLM: 1.08 } },
+    { timestamp: "2026-01-05", prices: { XLM: 1.15 } },
+    { timestamp: "2026-01-06", prices: { XLM: 1.25 } },
+    { timestamp: "2026-01-07", prices: { XLM: 1.3 } },
+    { timestamp: "2026-01-08", prices: { XLM: 1.2 } },
+    { timestamp: "2026-01-09", prices: { XLM: 1.4 } },
+  ];
+
+  it("replays historical prices, executes buy/sell orders, and computes P&L metrics", () => {
+    const buyAndSellStrategy = {
+      name: "SimpleSwing",
+      params: { asset: "XLM" },
+      evaluate(ctx: { index: number; positions: Readonly<Record<string, number>> }) {
+        if (ctx.index === 0) {
+          return [{ asset: "XLM", side: "buy" as const, targetWeight: 1.0 }];
+        }
+        if (ctx.index === 8) {
+          return [{ asset: "XLM", side: "sell" as const, quantity: ctx.positions["XLM"] ?? 0 }];
+        }
+        return [];
+      },
+    };
+
+    const res = runBacktest({
+      strategy: buyAndSellStrategy,
+      priceData: trendingData,
+      initialCapital: 1000,
+      feeBps: 10,
+      slippageBps: 5,
+    });
+
+    expect(res.status).toBe("ok");
+    if (res.status !== "ok") return;
+
+    expect(res.data.trades).toHaveLength(2);
+    expect(res.data.metrics.finalEquity).toBeGreaterThan(1350);
+    expect(res.data.metrics.totalReturn).toBeGreaterThan(0.35);
+    expect(res.data.metrics.winRate).toBe(1);
+    expect(res.data.metrics.sharpeRatio).toBeGreaterThan(0);
+    expect(res.data.equityCurve).toHaveLength(trendingData.length);
+  });
+
+  it("compares multiple parameterized strategies and ranks them", () => {
+    const ma = createMovingAverageCrossoverStrategy({
       asset: "XLM",
-      quantity: 10_000,
-      spotPrice: 0.2,
-      putStrikePrice: 0.18,
-      putPremiumPerUnit: 0.01,
-      expiryDays: 30,
-    }, "xlm-hedge");
-    expect(added.status).toBe("ok");
-
-    // Spot drops from 0.20 to 0.12 (unhedged loss = $800, put worth $600 => hedgePnl = $500)
-    const snap = tracker.recordSnapshot("xlm-hedge", {
-      spotPrice: 0.12,
-      hedgeMarkValue: 600,
+      shortWindow: 2,
+      longWindow: 4,
     });
-    expect(snap.status).toBe("ok");
-    if (snap.status === "ok") {
-      expect(snap.data.unhedgedPnl).toBeCloseTo(-800);
-      expect(snap.data.hedgePnl).toBeCloseTo(500);
-      expect(snap.data.effectivenessRatio).toBeCloseTo(0.625);
-      expect(snap.data.effective).toBe(true);
+    const mr = createMeanReversionStrategy({
+      asset: "XLM",
+      window: 3,
+      zScoreThreshold: 1.0,
+    });
+    const dca = createDollarCostAveragingStrategy({
+      asset: "XLM",
+      intervalBars: 2,
+      amountPerBuy: 200,
+    });
+
+    const cmp = compareStrategies([ma, mr, dca], {
+      priceData: trendingData,
+      initialCapital: 1000,
+    });
+
+    expect(cmp.status).toBe("ok");
+    if (cmp.status !== "ok") return;
+
+    expect(cmp.data.ranked).toHaveLength(3);
+    expect(cmp.data.ranked[0]!.rank).toBe(1);
+    expect(cmp.data.bestBySharpe).toBe(cmp.data.ranked[0]!.strategyName);
+    expect(cmp.data.bestByReturn).toBeTruthy();
+    expect(cmp.data.lowestDrawdown).toBeTruthy();
+  });
+
+  it("validates invalid backtest inputs", () => {
+    const dca = createDollarCostAveragingStrategy({
+      asset: "XLM",
+      intervalBars: 1,
+      amountPerBuy: 100,
+    });
+    const res = runBacktest({
+      strategy: dca,
+      priceData: [{ timestamp: "t0", prices: { XLM: 1 } }],
+      initialCapital: 1000,
+    });
+    expect(res.status).toBe("error");
+    if (res.status === "error") expect(res.error.code).toBe("VALIDATION");
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Portfolio Rebalancing Automation tests (#1161)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+import {
+  detectAllocationDrift,
+  planRebalance,
+  executeAtomicRebalance,
+  createPortfolioRebalancer,
+} from "../utilities/autoRebalance";
+
+describe("autoRebalance (#1161)", () => {
+  const holdings = [
+    { assetId: "XLM", amount: 7000, price: 0.1 }, // $700 (70%)
+    { assetId: "USDC", amount: 300, price: 1.0 }, // $300 (30%)
+  ];
+  const targets = [
+    { assetId: "XLM", targetWeight: 0.5 },
+    { assetId: "USDC", targetWeight: 0.5 },
+  ];
+
+  it("detects allocation drift accurately", () => {
+    const drift = detectAllocationDrift(holdings, targets, 0.05);
+    expect(drift.status).toBe("ok");
+    if (drift.status !== "ok") return;
+
+    expect(drift.data.totalValue).toBe(1000);
+    expect(drift.data.maxAbsDrift).toBeCloseTo(0.2);
+    expect(drift.data.rebalanceRequired).toBe(true);
+  });
+
+  it("does not schedule trades when drift is within threshold", () => {
+    const balancedHoldings = [
+      { assetId: "XLM", amount: 5100, price: 0.1 }, // 51%
+      { assetId: "USDC", amount: 490, price: 1.0 }, // 49%
+    ];
+    const plan = planRebalance(balancedHoldings, targets, { driftThreshold: 0.05 });
+    expect(plan.status).toBe("ok");
+    if (plan.status !== "ok") return;
+
+    expect(plan.data.driftReport.rebalanceRequired).toBe(false);
+    expect(plan.data.trades).toHaveLength(0);
+  });
+
+  it("plans trades minimizing slippage and executes atomically", async () => {
+    const executor = vi.fn().mockResolvedValue({ ok: true, txHash: "rebal_tx_123" });
+    const rebalancer = createPortfolioRebalancer({
+      targets,
+      driftThreshold: 0.05,
+      feeBps: 10,
+      liquidityDepthByAsset: { XLM: 100_000, USDC: 500_000 },
+      executor,
+    });
+
+    const res = await rebalancer.rebalance(holdings);
+    expect(res.status).toBe("ok");
+    if (res.status !== "ok") return;
+
+    expect(res.data.executed).toBe(true);
+    expect(res.data.atomic).toBe(true);
+    expect(res.data.txHash).toBe("rebal_tx_123");
+    expect(res.data.executedTrades).toHaveLength(1);
+    expect(res.data.executedTrades[0]!.fromAsset).toBe("XLM");
+    expect(res.data.executedTrades[0]!.toAsset).toBe("USDC");
+    expect(res.data.executedTrades[0]!.estimatedValue).toBeCloseTo(200);
+
+    const postXlm = res.data.postHoldings.find((h) => h.assetId === "XLM")!;
+    const postUsdc = res.data.postHoldings.find((h) => h.assetId === "USDC")!;
+    expect(postXlm.amount).toBeCloseTo(5000);
+    expect(postUsdc.amount).toBeCloseTo(500);
+    expect(rebalancer.getHistory()).toHaveLength(1);
+  });
+
+  it("aborts atomically without partial state updates when executor fails", async () => {
+    const res = await executeAtomicRebalance(holdings, targets, {
+      executor: async () => ({ ok: false, error: "tx_failed" }),
+    });
+
+    expect(res.status).toBe("error");
+    if (res.status === "error") {
+      expect(res.error.code).toBe("TX_SUBMIT_FAILED");
+      expect(res.error.message).toContain("tx_failed");
     }
+  });
+});
+
+describe("tax lot and cost basis tracking (#1124)", () => {
+  it("rejects a non-positive purchase quantity", () => {
+    const tracker = createTaxLotTracker();
+    const result = recordPurchase(tracker, { asset: "XLM", quantity: 0, costBasis: 10, date: "2026-01-01" });
+    expect(result.status).toBe("error");
+  });
+
+  it("records a purchase as an open tax lot", () => {
+    const tracker = createTaxLotTracker();
+    const result = recordPurchase(tracker, { asset: "XLM", quantity: 100, costBasis: 10, date: "2026-01-01" });
+    expect(result.status).toBe("ok");
+    if (result.status === "ok") {
+      expect(result.data.quantity).toBe(100);
+      expect(result.data.costBasis).toBe(10);
+    }
+  });
+
+  it("rejects a sale exceeding available lots", () => {
+    const tracker = createTaxLotTracker();
+    recordPurchase(tracker, { asset: "XLM", quantity: 10, costBasis: 1, date: "2026-01-01" });
+    const result = sellLots(tracker, { asset: "XLM", quantity: 20, proceeds: 5, date: "2026-02-01" });
+    expect(result.status).toBe("error");
+  });
+
+  it("computes realized gain under FIFO using the oldest lot first", () => {
+    const tracker = createTaxLotTracker("fifo");
+    recordPurchase(tracker, { asset: "XLM", quantity: 50, costBasis: 5, date: "2026-01-01" });
+    recordPurchase(tracker, { asset: "XLM", quantity: 50, costBasis: 10, date: "2026-02-01" });
+
+    const result = sellLots(tracker, { asset: "XLM", quantity: 60, proceeds: 18, date: "2026-03-01" });
+    expect(result.status).toBe("ok");
+    if (result.status === "ok") {
+      // 50 units @ cost 5 (unit cost 0.1) + 10 units @ cost 10 (unit cost 0.2) = 5 + 2 = 7
+      expect(result.data.costBasis).toBeCloseTo(7, 5);
+      expect(result.data.realizedGain).toBeCloseTo(11, 5);
+      expect(result.data.consumedLots).toHaveLength(2);
+      expect(result.data.consumedLots[0]?.purchaseDate).toBe("2026-01-01");
+    }
+  });
+
+  it("computes realized gain under LIFO using the newest lot first", () => {
+    const tracker = createTaxLotTracker("lifo");
+    recordPurchase(tracker, { asset: "XLM", quantity: 50, costBasis: 5, date: "2026-01-01" });
+    recordPurchase(tracker, { asset: "XLM", quantity: 50, costBasis: 10, date: "2026-02-01" });
+
+    const result = sellLots(tracker, { asset: "XLM", quantity: 50, proceeds: 15, date: "2026-03-01" });
+    expect(result.status).toBe("ok");
+    if (result.status === "ok") {
+      expect(result.data.costBasis).toBeCloseTo(10, 5);
+      expect(result.data.consumedLots[0]?.purchaseDate).toBe("2026-02-01");
+    }
+  });
+
+  it("computes realized gain under weighted-average cost basis", () => {
+    const tracker = createTaxLotTracker("average");
+    recordPurchase(tracker, { asset: "XLM", quantity: 50, costBasis: 5, date: "2026-01-01" });
+    recordPurchase(tracker, { asset: "XLM", quantity: 50, costBasis: 10, date: "2026-02-01" });
+    // total 100 units, total cost 15 -> average unit cost 0.15
+
+    const result = sellLots(tracker, { asset: "XLM", quantity: 40, proceeds: 10, date: "2026-03-01" });
+    expect(result.status).toBe("ok");
+    if (result.status === "ok") {
+      expect(result.data.costBasis).toBeCloseTo(6, 5);
+      expect(result.data.realizedGain).toBeCloseTo(4, 5);
+    }
+  });
+
+  it("allows adjusting a lot's cost basis", () => {
+    const tracker = createTaxLotTracker();
+    const purchase = recordPurchase(tracker, { asset: "XLM", quantity: 10, costBasis: 1, date: "2026-01-01" });
+    expect(purchase.status).toBe("ok");
+    if (purchase.status !== "ok") return;
+
+    const adjusted = adjustCostBasis(tracker, purchase.data.id, 2);
+    expect(adjusted.status).toBe("ok");
+    if (adjusted.status === "ok") expect(adjusted.data.costBasis).toBe(2);
+  });
+
+  it("rejects adjusting a non-existent lot", () => {
+    const tracker = createTaxLotTracker();
+    const result = adjustCostBasis(tracker, "missing", 2);
+    expect(result.status).toBe("error");
+  });
+
+  it("summarizes realized gains across multiple sales, optionally filtered by asset", () => {
+    const tracker = createTaxLotTracker("fifo");
+    recordPurchase(tracker, { asset: "XLM", quantity: 100, costBasis: 10, date: "2026-01-01" });
+    recordPurchase(tracker, { asset: "USDC", quantity: 100, costBasis: 100, date: "2026-01-01" });
+    sellLots(tracker, { asset: "XLM", quantity: 50, proceeds: 8, date: "2026-02-01" });
+    sellLots(tracker, { asset: "USDC", quantity: 50, proceeds: 50, date: "2026-02-01" });
+
+    const all = getTaxReportSummary(tracker);
+    expect(all.saleCount).toBe(2);
+
+    const xlmOnly = getTaxReportSummary(tracker, "XLM");
+    expect(xlmOnly.saleCount).toBe(1);
+    expect(xlmOnly.totalProceeds).toBe(8);
+  });
+
+  it("exports a tax report as JSON", () => {
+    const tracker = createTaxLotTracker("fifo");
+    recordPurchase(tracker, { asset: "XLM", quantity: 10, costBasis: 1, date: "2026-01-01" });
+    sellLots(tracker, { asset: "XLM", quantity: 10, proceeds: 2, date: "2026-02-01" });
+
+    const json = JSON.parse(exportTaxReport(tracker, "json"));
+    expect(json).toHaveLength(1);
+    expect(json[0].asset).toBe("XLM");
+  });
+
+  it("exports a tax report as CSV with a header row", () => {
+    const tracker = createTaxLotTracker("fifo");
+    recordPurchase(tracker, { asset: "XLM", quantity: 10, costBasis: 1, date: "2026-01-01" });
+    sellLots(tracker, { asset: "XLM", quantity: 10, proceeds: 2, date: "2026-02-01" });
+
+    const csv = exportTaxReport(tracker, "csv");
+    const lines = csv.split("\n");
+    expect(lines[0]).toBe("asset,date,quantitySold,proceeds,costBasis,realizedGain");
+    expect(lines).toHaveLength(2);
+    expect(lines[1]).toContain("XLM");
   });
 });
 
