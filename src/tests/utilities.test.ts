@@ -1971,3 +1971,107 @@ describe("tax lot and cost basis tracking (#1124)", () => {
     expect(lines[1]).toContain("XLM");
   });
 });
+
+// ─── DeFi Utilities Integration Tests (#1149, #1150, #1152, #1153) ───────────
+
+import {
+  createStakingPoolManager,
+  calculateStakingApy,
+} from "../utilities/staking";
+import {
+  createYieldFarmTracker,
+  buildCompoundFarmSequence,
+  calculateYieldReturns,
+} from "../utilities/yieldFarming";
+import {
+  createFlashLoanTracker,
+  executeFlashLoan,
+} from "../utilities/flashLoans";
+import {
+  findBestArbitrageRoute,
+  executeAtomicArbitrage,
+} from "../utilities/arbitrage";
+
+describe("DeFi utilities integration (#1149, #1150, #1152, #1153)", () => {
+  it("runs staking, yield farming, flash loan, and arbitrage workflows cleanly", async () => {
+    // #1149 Staking
+    let now = 1_000_000;
+    const staking = createStakingPoolManager({ now: () => now });
+    staking.registerPool({
+      poolId: "xlm-pool",
+      stakingToken: "XLM",
+      rewardToken: "SRK",
+      rewardRatePerSecond: 2,
+      totalStaked: 1000,
+    });
+    expect(calculateStakingApy(staking.getPoolRates("xlm-pool")!).status).toBe("ok");
+    await staking.stake({ poolId: "xlm-pool", account: SELLER, amount: 1000 });
+    now += 5_000;
+    const claimed = await staking.claimRewards({ poolId: "xlm-pool", account: SELLER });
+    expect(claimed.status).toBe("ok");
+    if (claimed.status === "ok") expect(claimed.data.claimedAmount).toBeCloseTo(5, 6);
+
+    // #1150 Yield Farming
+    const farmTracker = createYieldFarmTracker(() => now);
+    const farm = {
+      farmId: "xlm-usdc",
+      poolContractId: "CFARM",
+      lpToken: { code: "LP" },
+      rewardTokens: [{ code: "SRK" }],
+      baseAprPercent: 10,
+      rewardAprPercent: 20,
+      tvlUsd: 100_000,
+    };
+    farmTracker.registerFarm(farm);
+    const seq = buildCompoundFarmSequence({
+      account: SELLER,
+      pool: farm,
+      rewardAsset: { code: "SRK" },
+      rewardAmount: 10,
+    });
+    expect(seq.status).toBe("ok");
+    expect(
+      calculateYieldReturns({
+        farmId: farm.farmId,
+        principalUsd: 1000,
+        baseAprPercent: 10,
+        rewardAprPercent: 20,
+        durationDays: 365,
+      }).status,
+    ).toBe("ok");
+
+    // #1152 Flash Loans
+    const flTracker = createFlashLoanTracker(() => now);
+    const fl = await executeFlashLoan(
+      {
+        borrower: SELLER,
+        poolContractId: "CPOOL",
+        receiverContractId: "CREC",
+        asset: { code: "USDC" },
+        amount: 1000,
+        expectedReturnAmount: 1020,
+        useAction: { contractId: "CARB", method: "run" },
+      },
+      { execute: async () => ({ txHash: "tx_fl_integ" }) },
+      flTracker,
+    );
+    expect(fl.status).toBe("ok");
+
+    // #1153 Arbitrage
+    const best = findBestArbitrageRoute(
+      [
+        { pairId: "p1", dexName: "D1", baseAsset: "XLM", quoteAsset: "USDC", bidPrice: 0.12, askPrice: 0.121 },
+        { pairId: "p2", dexName: "D2", baseAsset: "USDC", quoteAsset: "EURC", bidPrice: 1.0, askPrice: 1.01 },
+        { pairId: "p3", dexName: "D3", baseAsset: "EURC", quoteAsset: "XLM", bidPrice: 9.0, askPrice: 9.1 },
+      ],
+      { startAsset: "XLM", inputAmount: 1000 },
+    );
+    expect(best.status).toBe("ok");
+    if (best.status === "ok" && best.data) {
+      const arb = await executeAtomicArbitrage(best.data, SELLER, {
+        execute: async () => ({ txHash: "tx_arb_integ", actualOutput: 1075 }),
+      });
+      expect(arb.status).toBe("ok");
+    }
+  });
+});
