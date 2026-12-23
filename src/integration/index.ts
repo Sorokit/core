@@ -53,6 +53,7 @@ export {
   getProposals,
   getUserVotingHistory,
   getVotingPower,
+  calculateVotingPowerFromStroops,
   normalizeProposal,
   resetGovernance,
   trackProposal,
@@ -128,3 +129,5 @@ export type {
   DirectPaymentReceiver,
   DirectPaymentQuoteRequestOptions,
 } from "./sep31DirectPayment";
+export { getTrackedBridgeTransfer, initiateBridgeTransfer, monitorBridgeTransfer, trackBridgeTransfer } from "./bridges";
+export type { BridgeLeg, BridgeOptions, BridgeProvider, BridgeStatus, BridgeTransfer } from "./bridges";
