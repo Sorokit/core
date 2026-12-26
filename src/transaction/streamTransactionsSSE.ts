@@ -2,10 +2,7 @@ import { err, ok, SorokitErrorCode } from "../shared/response";
 import type { SorokitResult } from "../shared/response";
 import { toMessage } from "../shared";
 import type { SorokitLogger } from "../shared/logger";
-import type {
-  TransactionPage,
-  TransactionStreamConfig,
-} from "./streamTransactions";
+import type { TransactionPage, TransactionStreamConfig } from "./streamTransactions";
 import { applyTransactionFilters } from "./streamTransactions";
 import type { TransactionResult } from "./types";
 
@@ -52,12 +49,19 @@ async function* readSSE(
 
   const parseEvents = function* (events: string[]): Generator<SorokitResult<TransactionPage>> {
     for (const event of events) {
-      const data = event
-        .split(/\r\n|\r|\n/)
-        .filter((line) => line.startsWith("data:"))
-        .map((line) => line.slice(5).replace(/^ /, ""))
-        .join("\n");
+      // Skip empty events
+      if (!event || !event.trim()) continue;
+
+      const dataLines = event.split(/\r\n|\r|\n/).filter((line) => line.trim().startsWith("data:"));
+      if (dataLines.length === 0) continue;
+
+      const data = dataLines
+        .map((line) => line.slice(line.indexOf("data:") + 5).replace(/^ /, ""))
+        .filter((content) => content.trim().length > 0)
+        .join("");
+
       if (!data || data === "[DONE]") continue;
+
       let record: Record<string, unknown>;
       try {
         const parsed: unknown = JSON.parse(data);
@@ -66,21 +70,30 @@ async function* readSSE(
         }
         record = parsed as Record<string, unknown>;
       } catch (cause) {
-        yield err(SorokitErrorCode.TX_FETCH_FAILED, `Invalid Horizon SSE event: ${toMessage(cause)}`, cause);
+        yield err(
+          SorokitErrorCode.TX_FETCH_FAILED,
+          `Invalid Horizon SSE event: ${toMessage(cause)}`,
+          cause,
+        );
         continue;
       }
       const transaction = mapTransaction(record);
       const nextCursor = typeof record.paging_token === "string" ? record.paging_token : cursor;
       cursor = nextCursor ?? null;
       emitted = true;
-      yield ok({ transactions: applyTransactionFilters([transaction], config), nextCursor: cursor });
+      yield ok({
+        transactions: applyTransactionFilters([transaction], config),
+        nextCursor: cursor,
+      });
     }
   };
 
   const takeCompleteEvents = (): string[] => {
-    const events = buffer.split(/(?:\r\n|\r|\n){2}/);
+    // Split on common double-line-break patterns
+    // SSE spec: events are separated by blank lines (double line break)
+    const events = buffer.split(/\r\n\r\n|\r\r|\n\n/);
     buffer = events.pop() ?? "";
-    return events;
+    return events.filter((e) => e.trim().length > 0);
   };
 
   try {
@@ -93,7 +106,7 @@ async function* readSSE(
     if (!signal?.aborted) {
       buffer += decoder.decode();
       yield* parseEvents(takeCompleteEvents());
-      if (buffer.trim()) {
+      if (buffer.trim() && buffer.trim().includes("data:")) {
         yield* parseEvents([buffer]);
         buffer = "";
       }
